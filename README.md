@@ -26,16 +26,16 @@
 [![Top language](https://img.shields.io/github/languages/top/richardkentgates/rich-statistics)](https://github.com/richardkentgates/rich-statistics)
 
 <!-- Platform -->
-[![PWA](https://img.shields.io/badge/PWA-installable-5A0FC8?logo=googlechrome&logoColor=white)](https://app.richstatistics.com)
-[![Linux amd64](https://img.shields.io/badge/Linux-amd64%20.deb-FCC624?logo=linux&logoColor=black)](https://app.richstatistics.com/dist/rich-statistics-linux-amd64.deb)
-[![Linux arm64](https://img.shields.io/badge/Linux-arm64%20.deb-FCC624?logo=linux&logoColor=black)](https://app.richstatistics.com/dist/rich-statistics-linux-arm64.deb)
-[![Windows](https://img.shields.io/badge/Windows%20.exe-0078D4?logo=windows&logoColor=white)](https://app.richstatistics.com/dist/rich-statistics-windows.exe)
+[![PWA](https://img.shields.io/badge/PWA-installable-5A0FC8?logo=googlechrome&logoColor=white)](https://richstatistics.com)
+[![Linux amd64](https://img.shields.io/badge/Linux-amd64%20.deb-FCC624?logo=linux&logoColor=black)](https://github.com/richardkentgates/rich-statistics/releases/latest/download/rich-statistics-linux-amd64.deb)
+[![Linux arm64](https://img.shields.io/badge/Linux-arm64%20.deb-FCC624?logo=linux&logoColor=black)](https://github.com/richardkentgates/rich-statistics/releases/latest/download/rich-statistics-linux-arm64.deb)
+[![Windows](https://img.shields.io/badge/Windows%20.exe-0078D4?logo=windows&logoColor=white)](https://github.com/richardkentgates/rich-statistics/releases/latest/download/rich-statistics-windows.exe)
 
 <!-- Plugin features -->
-[![Multisite](https://img.shields.io/badge/Multisite-compatible-21759B?logo=wordpress&logoColor=white)](https://app.richstatistics.com)
+[![Multisite](https://img.shields.io/badge/Multisite-compatible-21759B?logo=wordpress&logoColor=white)](https://richstatistics.com)
 [![WP-CLI](https://img.shields.io/badge/WP--CLI-supported-blue)](cli/)
 [![Freemius](https://img.shields.io/badge/premium-Freemius-FF6B35)](https://freemius.com)
-[![No runtime deps](https://img.shields.io/badge/runtime%20dependencies-none-success)](https://app.richstatistics.com)
+[![No runtime deps](https://img.shields.io/badge/runtime%20dependencies-none-success)](https://richstatistics.com)
 
 <!-- Activity -->
 [![Last commit](https://img.shields.io/github/last-commit/richardkentgates/rich-statistics/main)](https://github.com/richardkentgates/rich-statistics/commits/main)
@@ -45,16 +45,20 @@
 [![Repo size](https://img.shields.io/github/repo-size/richardkentgates/rich-statistics)](https://github.com/richardkentgates/rich-statistics)
 
 <!-- Privacy / Compliance -->
-[![No cookies](https://img.shields.io/badge/cookies-none-success)](https://app.richstatistics.com)
-[![No PII](https://img.shields.io/badge/PII-none%20stored-success)](https://app.richstatistics.com#privacy)
-[![GDPR friendly](https://img.shields.io/badge/GDPR-no%20consent%20banner-success)](https://app.richstatistics.com#privacy)
-[![CCPA](https://img.shields.io/badge/CCPA-compliant-success)](https://app.richstatistics.com#privacy)
-[![Self-hosted](https://img.shields.io/badge/hosting-self--hosted-0078D4)](https://app.richstatistics.com)
-[![Accessibility](https://img.shields.io/badge/a11y-WCAG%202.1%20AA-blueviolet)](https://app.richstatistics.com)
+[![No cookies](https://img.shields.io/badge/cookies-none-success)](https://richstatistics.com)
+[![No PII](https://img.shields.io/badge/PII-none%20stored-success)](https://github.com/richardkentgates/rich-statistics/wiki/Privacy-and-Compliance)
+[![GDPR friendly](https://img.shields.io/badge/GDPR-no%20consent%20banner-success)](https://github.com/richardkentgates/rich-statistics/wiki/Privacy-and-Compliance)
+[![CCPA](https://img.shields.io/badge/CCPA-compliant-success)](https://github.com/richardkentgates/rich-statistics/wiki/Privacy-and-Compliance)
+[![Self-hosted](https://img.shields.io/badge/hosting-self--hosted-0078D4)](https://richstatistics.com)
+[![Accessibility](https://img.shields.io/badge/a11y-WCAG%202.1%20AA-blueviolet)](https://richstatistics.com)
 
-**Website:** [statistics.richardkentgates.com](https://statistics.richardkentgates.com) &nbsp;|&nbsp; **Web App:** [app.richstatistics.com](https://app.richstatistics.com) &nbsp;|&nbsp; **Dev:** [dev.richstatistics.com](https://dev.richstatistics.com) &nbsp;|&nbsp; **Test:** [test.richstatistics.com](https://test.richstatistics.com)
+**Web App (PWA):** [richstatistics.com](https://richstatistics.com) &nbsp;|&nbsp; **Documentation:** [Wiki](https://github.com/richardkentgates/rich-statistics/wiki) &nbsp;|&nbsp; **Downloads:** [GitHub Releases](https://github.com/richardkentgates/rich-statistics/releases/latest)
 
 ---
+
+## Documentation
+
+Full documentation lives in the **[Wiki](https://github.com/richardkentgates/rich-statistics/wiki)** — installation, configuration, REST API, WP-CLI reference, bot detection, privacy & compliance, and the CI/CD reference. This README covers the project overview and download links.
 
 ## What is Rich Statistics?
 
@@ -91,9 +95,7 @@ Rich Statistics offers native desktop apps for Linux and Windows across all rele
 
 | Track | Linux amd64 | Linux arm64 | Windows |
 |-------|------------|-------------|---------|
-| **Production** | [.deb](https://app.richstatistics.com/dist/rich-statistics-linux-amd64.deb) | [.deb](https://app.richstatistics.com/dist/rich-statistics-linux-arm64.deb) | [.exe](https://app.richstatistics.com/dist/rich-statistics-windows.exe) |
-| **Dev / Beta** | [.deb](https://dev.richstatistics.com/dist/rich-statistics-linux-amd64.deb) | [.deb](https://dev.richstatistics.com/dist/rich-statistics-linux-arm64.deb) | [.exe](https://dev.richstatistics.com/dist/rich-statistics-windows.exe) |
-| **Test / Staging** | [.deb](https://test.richstatistics.com/dist/rich-statistics-linux-amd64.deb) | [.deb](https://test.richstatistics.com/dist/rich-statistics-linux-arm64.deb) | [.exe](https://test.richstatistics.com/dist/rich-statistics-windows.exe) |
+| **Production** | [.deb](https://github.com/richardkentgates/rich-statistics/releases/latest/download/rich-statistics-linux-amd64.deb) | [.deb](https://github.com/richardkentgates/rich-statistics/releases/latest/download/rich-statistics-linux-arm64.deb) | [.exe](https://github.com/richardkentgates/rich-statistics/releases/latest/download/rich-statistics-windows.exe) |
 
 All desktop apps include automatic updates via the built-in Tauri updater. Linux (APT) updates via `sudo apt upgrade`; Windows and direct .deb installs check `update.json` on each launch and prompt to download new versions.
 
@@ -113,21 +115,18 @@ All desktop apps include automatic updates via the built-in Tauri updater. Linux
 
 ---
 
-## Release Tracks
+## Distribution
 
-Rich Statistics maintains three release tracks, each deployed to its own endpoint on the application server:
+Everything is distributed through standard GitHub channels — the former application-server environments (`app`/`dev`/`test.richstatistics.com`) were retired 2027-01-01:
 
-| Track | Branch | Subdomain | Stability | Use Case |
-|-------|--------|-----------|-----------|----------|
-| **Production** | `main` | `app.richstatistics.com` | Stable | Official releases — use in production |
-| **Beta / Dev** | `develop` | `dev.richstatistics.com` | Bleeding-edge | Preview upcoming features, test integrations |
-| **Staging / Test** | `test` | `test.richstatistics.com` | Unstable | Integration testing, QA validation |
+| What | Where |
+|------|-------|
+| **WordPress plugin** | [GitHub Releases](https://github.com/richardkentgates/rich-statistics/releases/latest) (also submitted to WordPress.org) |
+| **PWA web app** | [richstatistics.com](https://richstatistics.com) — served by GitHub Pages from this repo's `docs/` |
+| **Desktop apps** (`.deb` / `.exe`) | [GitHub Releases](https://github.com/richardkentgates/rich-statistics/releases/latest) |
+| **APT repository** (Linux) | apt.richardkentgates.com |
 
-Each track has its own:
-- **WordPress plugin** built from its branch
-- **PWA web app** served from its subdomain (auto-detects environment from hostname via `config.js`)
-- **Desktop builds** (`.deb` / `.exe`) pushed to its `dist/` directory
-- **APT repository** for Linux package management
+The PWA detects each connected site's plugin version and serves the matching versioned bundle from `/v/<version>/<channel>/` on richstatistics.com. Development (`develop`) and staging (`test`) branches build and test in CI but no longer deploy to public environments.
 
 ---
 
@@ -204,18 +203,16 @@ Upload the ZIP to your WordPress site via **Plugins → Add New → Upload Plugi
 
 ---
 
-## Application Server Endpoints
+## Distribution Endpoints
 
-Each branch syncs its web app, desktop binaries, and APT repository to a dedicated subdomain:
+Distribution runs through standard GitHub channels (the former application-server endpoints were retired 2027-01-01):
 
-| Resource | Production | Dev | Test |
-|----------|-----------|-----|------|
-| PWA web app | `https://app.richstatistics.com` | `https://dev.richstatistics.com` | `https://test.richstatistics.com` |
-| Linux .deb (amd64) | `https://app.richstatistics.com/dist/rich-statistics-linux-amd64.deb` | `https://dev.richstatistics.com/dist/rich-statistics-linux-amd64.deb` | `https://test.richstatistics.com/dist/rich-statistics-linux-amd64.deb` |
-| Linux .deb (arm64) | `https://app.richstatistics.com/dist/rich-statistics-linux-arm64.deb` | `https://dev.richstatistics.com/dist/rich-statistics-linux-arm64.deb` | `https://test.richstatistics.com/dist/rich-statistics-linux-arm64.deb` |
-| Windows .exe | `https://app.richstatistics.com/dist/rich-statistics-windows.exe` | `https://dev.richstatistics.com/dist/rich-statistics-windows.exe` | `https://test.richstatistics.com/dist/rich-statistics-windows.exe` |
-| APT repository | `https://app.richstatistics.com/apt/` | `https://dev.richstatistics.com/apt/` | `https://test.richstatistics.com/apt/` |
-| Webhook | `https://app.richstatistics.com/_deploy/` | `https://dev.richstatistics.com/_deploy/` | `https://test.richstatistics.com/_deploy/` |
+| Resource | Location |
+|----------|----------|
+| PWA web app | `https://richstatistics.com` (GitHub Pages, served from `docs/`) |
+| Desktop binaries (`.deb` / `.exe`) | [GitHub Releases](https://github.com/richardkentgates/rich-statistics/releases/latest) |
+| `update.json` (PWA update banner) | `https://richstatistics.com/dist/update.json` (generated at release time) |
+| APT repository | `https://apt.richardkentgates.com/rich-statistics/` |
 
 ---
 
@@ -342,13 +339,7 @@ All GET endpoints accept a `period` query parameter: `7d`, `30d`, `90d`, `thismo
 
 ## PWA Web App (Premium)
 
-The production web app is served from `https://app.richstatistics.com`. Dev and test builds are available at their respective subdomains:
-
-| Track | URL |
-|-------|-----|
-| **Production** | `https://app.richstatistics.com` |
-| **Dev / Beta** | `https://dev.richstatistics.com` |
-| **Test / Staging** | `https://test.richstatistics.com` |
+The web app is served from `https://richstatistics.com` — the repo's GitHub Pages site, PWA at the root. Versioned bundles for each plugin release are served from `/v/<version>/<channel>/` on the same domain.
 
 ### Connecting to your site
 
@@ -360,15 +351,14 @@ The production web app is served from `https://app.richstatistics.com`. Dev and 
 6. Enter the username and Application Password in the app to complete the connection
 7. Install to your home screen via your browser's "Add to Home Screen" prompt
 
-> **Note:** Dev and test web apps connect to the same WordPress REST API as production — they only differ in the PWA/desktop client version bundled.
 
 ## Desktop Apps (Premium)
 
 Native desktop apps for Linux and Windows are built with each release. They wrap the same
 dashboard as the PWA in a lightweight native window — no Electron, no bundled browser.
-All apps include automatic update detection: Linux APT updates via `sudo apt upgrade`;
-Windows and direct .deb installs check `update.json` via the Tauri updater on each launch
-and prompt to download new versions.
+Linux APT installs update via `sudo apt upgrade`; new releases are published on
+[GitHub Releases](https://github.com/richardkentgates/rich-statistics/releases/latest)
+and announced by the in-app update banner (fed by `/dist/update.json`).
 
 ### Linux — Install via APT (recommended)
 
@@ -376,12 +366,12 @@ The APT repository provides automatic updates via your normal system package man
 
 ```bash
 # Add the GPG key
-curl -fsSL https://app.richstatistics.com/apt/public.gpg \
-    | sudo gpg --dearmor -o /usr/share/keyrings/rich-statistics.gpg
+curl -fsSL https://apt.richardkentgates.com/rich-statistics/public.gpg \
+    | sudo gpg --dearmor -o /usr/share/keyrings/gcm-archive-keyring.gpg
 
 # Add the repository
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/rich-statistics.gpg] \
-    https://app.richstatistics.com/apt stable main" \
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gcm-archive-keyring.gpg] \
+    https://apt.richardkentgates.com/rich-statistics stable main" \
     | sudo tee /etc/apt/sources.list.d/rich-statistics.list
 
 # Install
@@ -390,25 +380,11 @@ sudo apt update && sudo apt install rich-statistics
 
 Once enrolled, `sudo apt upgrade` keeps the app up to date like any other package.
 
-### Dev / Test APT repositories
-
-Each track has its own APT repository with the same structure:
-
-| Track | APT Repository URL |
-|-------|-------------------|
-| **Production** | `https://app.richstatistics.com/apt` |
-| **Dev / Beta** | `https://dev.richstatistics.com/apt` |
-| **Test / Staging** | `https://test.richstatistics.com/apt` |
-
-Replace the URL in the APT install instructions above to subscribe to a different track.
-
 ### Manual install (direct download)
 
 | Track | Linux amd64 | Linux arm64 | Windows |
 |-------|------------|-------------|---------|
-| **Production** | [.deb](https://app.richstatistics.com/dist/rich-statistics-linux-amd64.deb) | [.deb](https://app.richstatistics.com/dist/rich-statistics-linux-arm64.deb) | [.exe](https://app.richstatistics.com/dist/rich-statistics-windows.exe) |
-| **Dev / Beta** | [.deb](https://dev.richstatistics.com/dist/rich-statistics-linux-amd64.deb) | [.deb](https://dev.richstatistics.com/dist/rich-statistics-linux-arm64.deb) | [.exe](https://dev.richstatistics.com/dist/rich-statistics-windows.exe) |
-| **Test / Staging** | [.deb](https://test.richstatistics.com/dist/rich-statistics-linux-amd64.deb) | [.deb](https://test.richstatistics.com/dist/rich-statistics-linux-arm64.deb) | [.exe](https://test.richstatistics.com/dist/rich-statistics-windows.exe) |
+| **Production** | [.deb](https://github.com/richardkentgates/rich-statistics/releases/latest/download/rich-statistics-linux-amd64.deb) | [.deb](https://github.com/richardkentgates/rich-statistics/releases/latest/download/rich-statistics-linux-arm64.deb) | [.exe](https://github.com/richardkentgates/rich-statistics/releases/latest/download/rich-statistics-windows.exe) |
 
 Linux:
 ```bash
