@@ -1,5 +1,48 @@
 # Rich Statistics — Roadmap
 
+## Planned 2027-01-01 (user-directed)
+
+### 1. Remove Freemius integration — make Rich Statistics completely GPL3 and open source
+
+**Directive (2027-01-01):** "we need to remove the freemius integration from rich statistics and make it completely GPL3 and open source." Investigation complete 2027-01-01; implementation not yet started.
+
+**Current state (investigated):** Freemius product ID 25954 is wired through:
+- `vendor/freemius/` — the vendored Freemius WordPress SDK, initialized on every load via `rs_fs()` in `rich-statistics.php` (public key `pk_ebd3048f...`, `has_paid_plans: true`, multisite integration)
+- Premium-only classes gated behind `rs_fs()->is__premium_only()` / `can_use_premium_code__premium_only()`: **Click Tracking, Heatmap, REST API, PWA Download, WooCommerce** — "entire block stripped from free version"
+- Premium gates in `includes/class-rest-api.php` (clicks, heatmap, export, woocommerce, user-flow, purge-page endpoints), `includes/class-admin.php` (license management UI, upgrade prompts, beta-channel sync to Freemius, "Premium gating" admin copy)
+- Uninstall feedback reported to Freemius (`rs_fs()->add_action('after_uninstall', ...)`)
+- CI: `bin/deploy-freemius.php` + `bin/freemius-php-api/` (vendored SDK), `upload-freemius` jobs in `build-test.yml` (beta) and `build-release.yml` (released), secrets `FREEMIUS_PUBLIC_KEY`/`FREEMIUS_DEV_ID`/`SECRET_KEY`
+- Tests stub Freemius (`tests/bootstrap.php`); docs reference the gating throughout (AGENTS.md, this file, docs/WORKFLOW.md, wiki Premium-Features)
+- **License is currently GPL-2.0** (`LICENSE` file) — target is **GPL-3.0** ("completely GPL3 and open source")
+
+**Scope of the change:**
+1. Remove `rs_fs()` + `vendor/freemius/` + all premium gates → the five premium classes load unconditionally (all features become free/open)
+2. Remove license management UI, upgrade prompts, pricing references, beta-channel Freemius sync, uninstall feedback reporting
+3. Remove `upload-freemius` CI jobs, `bin/deploy-freemius.php`, `bin/freemius-php-api/`, and the Freemius secrets
+4. Relicense: `LICENSE` → GPL-3.0, plugin header `License: GPL-3.0-or-later`, `readme.txt`, footer/readme/docs references (the PWA footer currently says "Released under the GPL-2.0 license")
+5. Update tests (drop the `rs_fs()` stub), AGENTS.md, this roadmap, wiki `Premium-Features` page
+6. Verify: full test suite green, plugin activates clean without the SDK, every formerly-premium feature works without a licence
+
+### 2. Websites/servers → standard GitHub distribution (in progress, 2027-01-01)
+
+**Directive (2027-01-01):** "move the websites for rich statistics to github ghpages and off of google VMs... distribution and structure adapted to standard github practices... the pwa should use the gh page for the repo and the documentation can be split between the readme and a wiki... the richstatistics domain can be repurposed and pointed to the gh page for the pwa... drop the j-make for that, it was a mistake, only the pwa here." Answers: APT repo → apt.richardkentgates.com; dev/test staging → retire, production only.
+
+**Done (2027-01-01):**
+- PWA restructured to the root of the repo's GitHub Pages (`docs/` = PWA only, at `/`, snapshots at `/v/<version>/<channel>/`, 12 versions intact — parity rule respected); j-make/landing dropped (user: "it was a mistake, only the pwa here"); dev/test PWA files removed
+- Desktop download links → GitHub Releases (stable names: `rich-statistics-linux-amd64.deb`, `-linux-arm64.deb`, `-windows.exe`)
+- `docs/dist/update.json` generated at release time (GitHub Releases URLs) — feeds the in-app update banner
+- `docs/CNAME` → `richstatistics.com`; retired-env detection removed from `config.js`
+- CI: `build-develop`/`build-test` = tests + artifact only (dev/test retired); `build-release` attaches desktop binaries to the GitHub Release and verifies the Pages deploy; `job-build-desktop` = build + artifact only (all SSH/webhook machinery removed); `setup-webhook.yml` deleted; `health-check.yml` checks richstatistics.com; wiki (App-Server-Setup → Distribution, Release-Tracks, CI-CD-Reference) + README updated
+- Verified locally: PWA serves correctly at the new structure (all refs resolve, `/v/` snapshots serve)
+
+**Remaining (needs user or follow-up):**
+- [ ] **DNS cutover (user, GoDaddy):** `richstatistics.com` A → 185.199.108–111.153 + `www` CNAME → `richstatistics.com`; `app.richstatistics.com` → 301 forward (path preserved) → `https://richstatistics.com`; `statistics.richardkentgates.com` → remove or redirect (its CNAME would otherwise serve the wrong site)
+- [ ] **APT repo migration** → `apt.richardkentgates.com/rich-statistics/` (signing-key decision + repo creation on the Gap Creek apt server; then update the APT instructions in README/PWA/app.js — currently still pointing at the VM path)
+- [ ] **VM decommission (user, GCP):** after DNS cutover + APT migration verified — `rs-app` (104.197.231.120) and `rs-web` (136.119.87.12, WordPress site in maintenance mode; content superseded by README + wiki)
+- [ ] **Promotion:** develop → test → main via the repo's promote workflows (user-run), then the Pages domain switch goes live with the merge to `main`
+
+
+
 This document captures audit findings, infrastructure decisions, and the verified status of all environments, CI/CD, and documentation.
 
 ---
