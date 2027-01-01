@@ -4,7 +4,7 @@
 
 ### 1. Remove Freemius integration — make Rich Statistics completely GPL3 and open source
 
-**Directive (2027-01-01):** "we need to remove the freemius integration from rich statistics and make it completely GPL3 and open source." Investigation complete 2027-01-01; implementation not yet started.
+**DONE (2027-01-01, executed same day as the directive).** Directive: "we need to remove the freemius integration from rich statistics and make it completely GPL3 and open source." What shipped: rs_fs() + vendor/freemius/ deleted; all five premium classes (Click Tracking, Heatmap, Rest API, PWA Download, WooCommerce) load unconditionally; licence UI, upgrade prompts, upsell banners, beta-channel Freemius sync, uninstall feedback reporting removed; upload-freemius CI jobs + bin/deploy-freemius.php + bin/freemius-php-api/ + the Freemius secrets' usages deleted; LICENSE + every file header → GPL-3.0-or-later; tests unwound (stub + RSA_PREMIUM_TEST + premium-gating assertions removed); docs updated (AGENTS.md, README, readme.txt). Remaining for the user: delete the FREEMIUS_* secrets from the repo settings (no longer referenced).
 
 **Current state (investigated):** Freemius product ID 25954 is wired through:
 - `vendor/freemius/` — the vendored Freemius WordPress SDK, initialized on every load via `rs_fs()` in `rich-statistics.php` (public key `pk_ebd3048f...`, `has_paid_plans: true`, multisite integration)

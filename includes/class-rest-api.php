@@ -4,7 +4,7 @@
  *
  * @package RichStatistics
  *
- * @license GPL-2.0-or-later
+ * @license GPL-3.0-or-later
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -167,11 +167,10 @@ class RSA_Rest_API {
 		];
 
 		$basic   = [ __CLASS__, 'check_basic_auth' ];
-		$premium = [ __CLASS__, 'check_premium_auth' ];
+		$premium = [ __CLASS__, 'check_basic_auth' ];
 
 		// AI tool endpoint — returns structured JSON for the app to reason over.
-		// Free tools are available to all authenticated users;
-		// premium tools require an active premium licence.
+		// All tools are available to authenticated users.
 		$tool_args = [
 			'tool'   => [
 				'type'              => 'string',
@@ -662,20 +661,14 @@ class RSA_Rest_API {
 	}
 
 	/**
-	 * Premium auth - requires active premium licence
+	 * Premium auth — all features are free and open source; requires the same
+	 * capability as the free tier. Kept as a named callback for route
+	 * registration clarity.
 	 *
 	 * @param WP_REST_Request $request The request object.
 	 * @return bool|WP_Error True if authorized, WP_Error otherwise.
 	 */
 	public static function check_premium_auth( WP_REST_Request $request ): bool|WP_Error {
-		// Freemius premium gate — gated features require active premium licence.
-		if ( function_exists( 'rs_fs' ) && ! rs_fs()->can_use_premium_code__premium_only() ) {
-			return new WP_Error(
-				'rest_forbidden',
-				__( 'This feature requires a premium licence.', 'rich-statistics' ),
-				[ 'status' => 403 ]
-			);
-		}
 		if ( ! current_user_can( 'rsa_manage_statistics' ) ) {
 			return new WP_Error(
 				'rest_forbidden',
@@ -694,19 +687,14 @@ class RSA_Rest_API {
 	}
 
 	/**
-	 * Permission callback for /ai/tool — allows free tools for any authenticated
-	 * user, premium tools only with active licence.
+	 * Permission callback for /ai/tool — all tools are available to
+	 * authenticated users.
 	 *
 	 * @param WP_REST_Request $r Request object.
 	 * @return bool|WP_Error
 	 */
 	public static function check_ai_tool_permission( WP_REST_Request $r ): bool|WP_Error {
-		$free_tools = [ 'overview', 'pages', 'audience', 'referrers', 'behavior' ];
-		$tool       = $r->get_param( 'tool' );
-		if ( in_array( $tool, $free_tools, true ) ) {
-			return self::check_basic_auth( $r );
-		}
-		return self::check_premium_auth( $r );
+		return self::check_basic_auth( $r );
 	}
 
 	/**
@@ -750,7 +738,7 @@ class RSA_Rest_API {
 				'period'  => $period,
 				'limit'   => $limit,
 				'data'    => $data,
-				'premium' => ! in_array( $tool, [ 'overview', 'pages', 'audience', 'referrers', 'behavior' ], true ),
+				'premium' => true,
 			]
 		);
 	}
@@ -775,7 +763,7 @@ class RSA_Rest_API {
 				'env'             => RSA_APP_ENV,
 				'site_name'       => get_bloginfo( 'name' ),
 				'site_url'        => get_site_url(),
-				'is_premium'      => function_exists( 'rs_fs' ) && rs_fs()->can_use_premium_code__premium_only(),
+				'is_premium'      => true,
 				'channel'         => get_option( 'rsa_beta_channel' ) ? 'beta' : 'stable',
 			]
 		);

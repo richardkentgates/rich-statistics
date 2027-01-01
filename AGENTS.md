@@ -3,7 +3,7 @@
 ## Overview
 
 Rich Statistics is a WordPress analytics plugin with a companion PWA and Tauri desktop app.
-Premium features are gated by Freemius (product ID 25954).
+**All features are free and open source (GPL-3.0) — no Freemius, no licence gating.**
 
 ## Key Files
 
@@ -39,14 +39,11 @@ Premium features are gated by Freemius (product ID 25954).
 
 **Public:** `/info`, `/track`, `/verify-otp`
 
-**Free tier** (`check_basic_auth` — capability only):
-`/overview`, `/pages`, `/audience`, `/referrers`, `/behavior`, `/campaigns`, `/filter-options`, `/user-settings`
+**Authenticated** (`check_basic_auth` — capability only, every endpoint):
+`/overview`, `/pages`, `/audience`, `/referrers`, `/behavior`, `/campaigns`, `/filter-options`, `/user-settings`, `/clicks`, `/heatmap`, `/export`, `/woocommerce`, `/user-flow` (+journey/+sources), `/purge-page`
 
-**Premium** (`check_premium_auth` — capability + Freemius license):
-`/clicks`, `/heatmap`, `/export`, `/woocommerce`, `/user-flow` (+journey/+sources), `/purge-page`
-
-**AI tool endpoint** (`check_ai_tool_permission` — free tools for all, premium tools with license):
-`POST /ai/tool` — accepts `{ tool, params }` and returns structured JSON. Free tools: `overview`, `pages`, `audience`, `referrers`, `behavior`. Premium tools: `campaigns`, `user-flow`, `clicks`, `heatmap`, `woocommerce`. No LLM call happens server-side — the app provides its own AI via the structured data.
+**AI tool endpoint** (`check_basic_auth`):
+`POST /ai/tool` — accepts `{ tool, params }` and returns structured JSON. All tools available: `overview`, `pages`, `audience`, `referrers`, `behavior`, `campaigns`, `user-flow`, `clicks`, `heatmap`, `woocommerce`. No LLM call happens server-side — the app provides its own AI via the structured data.
 
 ## Running Tests
 
@@ -73,8 +70,6 @@ cd tests/e2e && npx playwright test tests/pwa-shell.spec.js
 cd tests/e2e && npx playwright test -g "welcome screen"
 ```
 
-Freemius is stubbed in `tests/bootstrap.php` — `rs_fs()->can_use_premium_code__premium_only()` returns `false` in tests.
-
 ## Coding Standards
 
 WordPress Coding Standards via PHPCS (requires `wp-coding-standards/wpcs` — installed via `composer install`):
@@ -85,35 +80,12 @@ composer phpcbf
 
 ## Common Tasks
 
-### Freemius Deploy (CI)
-
-The deploy script at `bin/deploy-freemius.php` handles all Freemius uploads via the official PHP SDK (`bin/freemius-php-api/`).
-
-**How it works:**
-1. `GET plugins/{id}/tags.json` — checks if the version already exists on Freemius
-2. If not found → `POST plugins/{id}/tags.json` with ZIP file — uploads the plugin
-3. `PUT plugins/{id}/tags/{tag_id}.json` — sets `release_mode` to the specified value
-
-Supported `release_mode` values:
-- `released` — stable tags (`v2.4.27`)
-- `beta` — beta tags (`v2.4.27-beta.1`) and test branch builds
-
-The SDK files under `bin/freemius-php-api/freemius/` are excluded from PHPCS (`phpcs.xml.dist`).
-
-**Manual usage:**
-```bash
-php bin/deploy-freemius.php <file_name> <version> <release_mode> [sandbox]
-# Example:
-php bin/deploy-freemius.php rich-statistics-2.4.27.zip 2.4.27 released
-```
-
 ### Release Flow (correct order)
 
-1. Develop on `develop` push → auto-builds, PWA deploys to dev server
-2. Run **Promote to Test** (GitHub Actions on `develop`) → build and Freemius upload as `beta`
-3. Verify on `test.richstatistics.com` and Freemius dashboard
-4. Run **Promote to Production** with `channel: stable` (GitHub Actions on `test`) → PR test→main, tag, Build Release dispatched
-5. Build Release creates ZIP, uploads to Freemius as `released`, creates GitHub Release, PWA snapshot, desktop builds, deploys to production
+1. Develop on `develop` push → CI runs tests + builds ZIP (no deploy target)
+2. Run **Promote to Test** (GitHub Actions on `develop`) → merge develop→test, build
+3. Run **Promote to Production** with `channel: stable` (GitHub Actions on `test`) → PR test→main, tag, Build Release dispatched
+4. Build Release creates the GitHub Release (plugin ZIP + desktop binaries), PWA snapshots → GitHub Pages (richstatistics.com)
 
 **If Build Release fails on an existing tag:** The tag might point to an old commit. Force-update it and re-dispatch:
 ```bash
@@ -199,27 +171,24 @@ feature/foo ──PR──→ develop ──push──→ build-develop.yml → 
                  ╚══════════════════════════╝
                         ↓
             build-release.yml (triggered via workflow_dispatch)
-            ├── Plugin ZIP → GitHub Release
-            ├── Plugin ZIP → Freemius (PHP SDK via bin/deploy-freemius.php)
-            ├── PWA snapshots → docs/app/v/{version}/{stable,beta}/
-            ├── Desktop builds → server dist/
-            └── Ping deploy → app.richstatistics.com/_deploy/
+            ├── Plugin ZIP + desktop binaries → GitHub Release
+            ├── PWA snapshots → docs/v/{version}/{stable,beta}/ → GitHub Pages (richstatistics.com)
+            └── dist/update.json generated → served by GitHub Pages
 ```
 
 | Branch | Environment | Server | CI Workflow | Branch Type |
 |--------|-------------|--------|-------------|-------------|
-| `main` | Production | `app.richstatistics.com` | `build-release.yml` (tagged v*.*.*) | Stable releases |
-| `develop` | Development | `dev.richstatistics.com` | `build-develop.yml` (push) | Bleeding-edge development |
-| `test` | Beta / Staging | `test.richstatistics.com` | `build-test.yml` (workflow_dispatch) | Pre-release QA |
+| `main` | Production | `richstatistics.com` (GitHub Pages) | `build-release.yml` (tagged v*.*.*) | Stable releases |
+| `develop` | Development | — (dev server retired) | `build-develop.yml` (push) | Bleeding-edge development |
+| `test` | Beta / Staging | — (test server retired) | `build-test.yml` (workflow_dispatch) | Pre-release QA |
 
 ### Release Process (ENFORCED)
 
 **Do NOT push directly to `main` or `test`.** Branch protection + PR workflow enforce it.
 
-1. Work on `develop` (auto-deploys to `dev.richstatistics.com`)
+1. Work on `develop` (CI builds + tests; no deploy target)
 2. Run **Promote to Test**: GitHub → Actions → Promote to Test → Run on `develop`
-3. Verify on `test.richstatistics.com`
-4. Run **Promote to Production**:
+3. Run **Promote to Production**:
    - **Stable**: GitHub → Actions → Promote to Production → Run on `test` → channel `stable`
    - **Beta**:   GitHub → Actions → Promote to Production → Run on `test` → channel `beta`
 
@@ -228,8 +197,7 @@ Any agent or session must follow this flow.
 
 Each branch has its own:
 - WordPress plugin ZIP (CI artifact)
-- PWA web app (deployed via webhook)
-- Linux `.deb` + Windows `.exe` desktop binaries (pushed to server `dist/`)
+- Released versions ship the PWA at richstatistics.com (GitHub Pages) and desktop binaries on GitHub Releases
 
 ### Promote Workflow Rules (CRITICAL)
 
@@ -243,89 +211,27 @@ Failure to follow these rules will break the pipeline and delete branches:
 
 4. **Version bump**: Before promoting, ensure `RSA_VERSION` in `rich-statistics.php` matches the intended release version (auto-detected by the promote workflow). Also update the plugin header `Version:` and `readme.txt` `Stable tag:`.
 
-5. **Freemius upload**: Handled by `bin/deploy-freemius.php` (Freemius PHP SDK) in both `build-test.yml` and `build-release.yml`. Stable tags upload with `release_mode=released`, beta tags with `release_mode=beta`. The script checks if the version already exists on Freemius — if so, skips re-upload and just updates `release_mode`. Requires `FREEMIUS_PUBLIC_KEY`, `FREEMIUS_DEV_ID`, `SECRET_KEY` secrets.
 
 6. **Tag already exists**: If the promote workflow fails because `git tag "vX.Y.Z"` already exists (previous release at same version), the tag needs to be force-updated. The promote workflow now uses `git tag -f` and `git push -f origin` to handle this. After force-updating, re-dispatch `gh workflow run "Build Release" --ref "vX.Y.Z"`.
 
-## Server Endpoints
+## Distribution Endpoints
 
-| Resource | Production | Dev | Test |
-|----------|-----------|-----|------|
-| PWA origin | `app.richstatistics.com` | `dev.richstatistics.com` | `test.richstatistics.com` |
-| Webhook | `app.richstatistics.com/_deploy/` | `dev.richstatistics.com/_deploy/` | `test.richstatistics.com/_deploy/` |
-| APT repo | `app.richstatistics.com/apt/` | `dev.richstatistics.com/apt/` | `test.richstatistics.com/apt/` |
-| Desktop binaries | `app.richstatistics.com/dist/` | `dev.richstatistics.com/dist/` | `test.richstatistics.com/dist/` |
-| Server path | `/var/www/rs-app/public_html/` | `/var/www/rs-app-dev/` | `/var/www/rs-app-test/` |
-| Git branch (updater) | `main` | `develop` | `test` |
-| Webhook token | `/etc/rsa-webhook-token` | `/etc/rsa-webhook-token-dev` | `/etc/rsa-webhook-token-test` |
+| Resource | Location |
+|----------|----------|
+| PWA origin | `richstatistics.com` (GitHub Pages, served from `docs/`) |
+| Desktop binaries | GitHub Releases (`rich-statistics-linux-amd64.deb`, `rich-statistics-linux-arm64.deb`, `rich-statistics-windows.exe`) |
+| `update.json` | `richstatistics.com/dist/update.json` (generated at release) |
+| APT repo | `apt.richardkentgates.com` (Gap Creek Media software suite) |
 
-### Deploy Mechanism
+The former VM environments (`app`/`dev`/`test.richstatistics.com`, `rs-app`/`rs-web` GCP servers) were retired 2027-01-01.
 
-Each environment has a webhook endpoint (`/_deploy/`) and a cron-based deploy poller:
-
-1. CI workflow calls `curl -X POST -H "X-Deploy-Token: $TOKEN" https://{env}/_deploy/`
-2. Webhook PHP writes timestamp to `{env}/.deploy-trigger`
-3. Cron runs every minute (3 crons: dev, test, prod), checks trigger age (< 120s)
-4. If valid, deletes trigger and runs `rsa-app-update-{env}` which sparse-clones `docs/app/` from the matching branch
-5. Records deployed branch in `.deployed-version`
-
-**Troubleshooting:**
-- If deploy seems stuck, trigger manually: `curl -X POST -H "X-Deploy-Token: $(cat /etc/rsa-webhook-token-{env})" https://{env}.richstatistics.com/_deploy/`
-- If the source branch was deleted (see Promote Workflow Rules #1), rebuild it: `git push origin origin/main:refs/heads/{branch}`
-- Check cron is running: `grep "rsa-deploy-cron" /var/log/syslog | tail -5`
-
-## CI Pipelines
-
-All three build workflows share reusable sub-workflows for ZIP and desktop builds, keeping each pipeline concise.
-
-### Reusable workflows (`.github/workflows/job-*.yml`)
-
-| Workflow | Purpose |
-|----------|---------|
-| `job-build-zip.yml` | PHP syntax check, composer install, PHPCS, create plugin ZIP, upload artifact |
-| `job-build-desktop.yml` | Tauri build for Linux amd64 + arm64 + Windows, push binaries, update APT repo + update.json |
-
-### `build-develop.yml` (branch: develop)
-- **Trigger**: Push to `develop`, or `workflow_dispatch`
-- **build-zip**: Plugin ZIP via `job-build-zip` (version: `dev.<run_number>`)
-- **deploy-web**: Syncs PWA to `rs-dev` via webhook
-- **build-desktop**: Desktop binaries via `job-build-desktop`, pushed to `rs-dev/dist/`
-
-### `build-test.yml` (branch: test)
-- **Trigger**: `workflow_dispatch` only (was push to `test`, changed to prevent duplicate builds on promote)
-- **build-zip**: Plugin ZIP via `job-build-zip` (version: `test.{run_number}`)
-- **deploy-web**: Syncs PWA to `rs-test` via webhook
-- **build-desktop**: Desktop binaries via `job-build-desktop`, pushed to `rs-test/dist/`
-
-### `build-release.yml` (tagged on main)
-- **Trigger**: `workflow_dispatch` (dispatched by promote.yml after tagging)
-- **build-zip**: Plugin ZIP via `job-build-zip` with proper version
-- **upload-freemius**: Uploads ZIP to Freemius via `bin/deploy-freemius.php` (stable: `released`, beta: `beta`)
-- **release**: Plugin ZIP, GitHub Release, versioned PWA snapshot (`docs/app/v/<version>/{stable,beta}/`)
-- **build-desktop**: Desktop binaries via `job-build-desktop` with `stamp-version: true`, pushed to `rs-app/dist/`
-- **ping-deploy**: Syncs PWA to `rs-app` via webhook
-
-### `setup-webhook.yml` (manual only)
-- **Trigger**: `workflow_dispatch` with environment choice
-- **Purpose**: One-time bootstrap of webhook handler + update script on any environment (production/dev/test)
-
-## Infrastructure
-
-See `ROADMAP.md` for the full audit of server infrastructure, version compatibility, CI/CD routing, and planned improvements across dev/test/prod environments.
-
-## Feature Tiers
-
-**Free:** Overview, Pages, Audience, Referrers, Behavior, Campaigns, User Settings
-
-**Premium:** Heatmaps, Click Tracking, User Flow, WooCommerce, Export, AI Chat, Purge Page, Statistics Analyst role
+**All features (free and open source):** Heatmaps, Click Tracking, User Flow, WooCommerce, Export, AI Chat, Purge Page, Statistics Analyst role
 
 ## External Services
 
-- Freemius — License management and plugin updates
+- GitHub Releases — plugin + desktop app distribution
 - OpenAI/Custom — AI query feature
-- `app.richstatistics.com` — Production PWA, desktop downloads, APT repo
-- `dev.richstatistics.com` — Development/bleeding-edge PWA and desktop builds
-- `test.richstatistics.com` — Beta/staging PWA (pre-release QA)
+- `richstatistics.com` — Production PWA (GitHub Pages)
 
 ## Build / Deploy
 
@@ -368,10 +274,8 @@ See `ROADMAP.md` §6 for the full prioritized list.
 - Plugin Checker: 0 errors on test server ✅
 - Created uninstall.php (was missing) ✅
 - App server architecture DR documentation ✅
-- Freemius CI upload via `bin/deploy-freemius.php` (Freemius PHP SDK) ✅
-- Removed buttonizer/freemius-deploy 3rd-party action — replaced with Freemius PHP SDK ✅
+- Freemius integration removed entirely (2027-01-01) — all features free and open source (GPL-3.0) ✅
 - Fixed promote.yml: `git tag -f` handles re-releases at same version ✅
-- Documented Freemius deploy flow, manual usage, and troubleshooting in AGENTS.md ✅
 - Beta channel parity (BC-1 through BC-12) ✅
 - Fixed `--delete-branch` destroying source branches in promote workflows ✅
 - Fixed GITHUB_TOKEN workflow trigger suppression via `gh workflow run` ✅

@@ -7,7 +7,7 @@
  *
  * @package RichStatistics
  *
- * @license GPL-2.0-or-later
+ * @license GPL-3.0-or-later
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -49,15 +49,12 @@ class RSA_Tracker {
 
 		$protocols = self::get_protocol_options();
 
-		$premium_config = [];
-		if ( function_exists( 'rs_fs' ) && rs_fs()->can_use_premium_code__premium_only() ) {
-			$premium_config = [
-				'clickEnabled' => true,
-				'wcEnabled'    => (bool) get_option( 'rsa_woocommerce_enabled', 1 ),
-				'trackIds'     => array_filter( array_map( 'trim', explode( ',', get_option( 'rsa_click_track_ids', '' ) ) ) ),
-				'trackClasses' => array_filter( array_map( 'trim', explode( ',', get_option( 'rsa_click_track_classes', '' ) ) ) ),
-			];
-		}
+		$premium_config = [
+			'clickEnabled' => true,
+			'wcEnabled'    => (bool) get_option( 'rsa_woocommerce_enabled', 1 ),
+			'trackIds'     => array_filter( array_map( 'trim', explode( ',', get_option( 'rsa_click_track_ids', '' ) ) ) ),
+			'trackClasses' => array_filter( array_map( 'trim', explode( ',', get_option( 'rsa_click_track_classes', '' ) ) ) ),
+		];
 
 		$sid = self::get_or_create_session_id();
 		wp_localize_script(
@@ -75,17 +72,15 @@ class RSA_Tracker {
 			]
 		);
 
-		if ( function_exists( 'rs_fs' ) && rs_fs()->can_use_premium_code__premium_only() ) {
-			$hm_file    = RSA_DIR . 'assets/js/heatmap-overlay.js';
-			$hm_version = file_exists( $hm_file ) ? filemtime( $hm_file ) : RSA_VERSION;
-			wp_enqueue_script(
-				'rsa-heatmap',
-				RSA_ASSETS_URL . 'js/heatmap-overlay.js',
-				[ 'rsa-tracker' ],
-				(string) $hm_version,
-				true
-			);
-		}
+		$hm_file    = RSA_DIR . 'assets/js/heatmap-overlay.js';
+		$hm_version = file_exists( $hm_file ) ? filemtime( $hm_file ) : RSA_VERSION;
+		wp_enqueue_script(
+			'rsa-heatmap',
+			RSA_ASSETS_URL . 'js/heatmap-overlay.js',
+			[ 'rsa-tracker' ],
+			(string) $hm_version,
+			true
+		);
 	}
 
 	private static function get_or_create_session_id(): string {

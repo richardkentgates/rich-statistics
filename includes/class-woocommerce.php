@@ -6,9 +6,8 @@
  * from the frontend tracker. No WooCommerce hooks are used.
  *
  * @package RichStatistics
- * @fs_premium_only
  *
- * @license GPL-2.0-or-later
+ * @license GPL-3.0-or-later
  */
 
 defined( 'ABSPATH' ) || exit;

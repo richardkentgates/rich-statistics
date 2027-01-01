@@ -5,8 +5,8 @@ Requires at least: 6.0
 Tested up to: 6.9
 Requires PHP: 8.0
 Stable tag: 2.4.28
-License: GPL-2.0-or-later
-License URI: https://www.gnu.org/licenses/gpl-2.0.html
+License: GPL-3.0-or-later
+License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
 Privacy-first analytics for WordPress publishers. No PII, no cookies, no consent banners required.
 
@@ -31,7 +31,7 @@ Privacy-first analytics for WordPress publishers. No PII, no cookies, no consent
 * Full Multisite support with per-site tables, network admin dashboard with cross-site AI, and network-wide disable switch
 * All third-party dependencies bundled locally — no CDN calls at runtime
 
-**Premium features (via Freemius):**
+**All features — free and open source (GPL-3.0):**
 
 * Click tracking by protocol (tel, mailto, geo, sms) and by element ID/class — with destination capture
 * Heatmap with viewport-relative thermal canvas overlay

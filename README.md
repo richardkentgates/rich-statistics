@@ -34,7 +34,7 @@
 <!-- Plugin features -->
 [![Multisite](https://img.shields.io/badge/Multisite-compatible-21759B?logo=wordpress&logoColor=white)](https://richstatistics.com)
 [![WP-CLI](https://img.shields.io/badge/WP--CLI-supported-blue)](cli/)
-[![Freemius](https://img.shields.io/badge/premium-Freemius-FF6B35)](https://freemius.com)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](https://www.gnu.org/licenses/gpl-3.0)
 [![No runtime deps](https://img.shields.io/badge/runtime%20dependencies-none-success)](https://richstatistics.com)
 
 <!-- Activity -->
@@ -99,7 +99,7 @@ Rich Statistics offers native desktop apps for Linux and Windows across all rele
 
 All desktop apps include automatic updates via the built-in Tauri updater. Linux (APT) updates via `sudo apt upgrade`; Windows and direct .deb installs check `update.json` on each launch and prompt to download new versions.
 
-### Premium (via Freemius)
+### Analytics Features (all free and open source)
 
 | Feature | Description |
 |---|---|
@@ -107,8 +107,8 @@ All desktop apps include automatic updates via the built-in Tauri updater. Linux
 | Heatmap | Viewport-relative thermal overlay on any page URL |
 | User Flow | Path Explorer (Miller columns) with drop-off funnel — step-by-step page navigation across sessions |
 | WooCommerce Analytics | Conversion funnel (product views → add-to-cart → orders), top products, and revenue-over-time chart. Requires WooCommerce to be active. |
-| REST API | Full `rsa/v1` API — free endpoints (overview, pages, audience, referrers, behavior, campaigns, user-settings) for all users, premium endpoints (clicks, heatmap, export, woocommerce, user-flow, purge-page) with active licence |
-| PWA web app | Installable mobile app — free features work on all sites, premium features gated by licence |
+| REST API | Full `rsa/v1` API — every endpoint (overview, pages, audience, referrers, behavior, campaigns, user-flow, clicks, heatmap, woocommerce, export, user-settings, purge-page) available to all authenticated users |
+| PWA web app | Installable mobile app — every feature works on all sites |
 | AI Analytics Assistant | Conversational insights powered by your own AI provider (configured in the PWA app). Plugin provides structured tool data (`POST /ai/tool`); the app calls your LLM. |
 | Desktop apps | Native Linux (.deb, amd64 + arm64) and Windows (.exe) |
 | Data export | CSV/JSON export of pageviews, sessions, clicks, referrers |
@@ -170,7 +170,7 @@ bash build.sh
 git clone https://github.com/richardkentgates/rich-statistics.git
 cd rich-statistics
 
-# Install PHP dev dependencies (Freemius SDK is already committed to vendor/freemius/)
+# Install PHP dev dependencies
 composer install
 ```
 
@@ -245,7 +245,7 @@ On every page view the plugin collects: session UUID (sessionStorage), page path
 
 ### Privacy Disclosure Shortcode
 
-Place `[rich_statistics_privacy_disclosure]` on any public page or post to render a visitor-facing disclosure table. It tells your visitors exactly what data their browser sends to your analytics, what is stored, what is not, and their rights under GDPR, ePrivacy, CCPA/CPRA, VCDPA, CPA, CTDPA, UCPA, TDPSA, and COPPA. Premium feature data (clicks, heatmaps, WooCommerce) is included automatically when the active license qualifies.
+Place `[rich_statistics_privacy_disclosure]` on any public page or post to render a visitor-facing disclosure table. It tells your visitors exactly what data their browser sends to your analytics, what is stored, what is not, and their rights under GDPR, ePrivacy, CCPA/CPRA, VCDPA, CPA, CTDPA, UCPA, TDPSA, and COPPA. All feature data (clicks, heatmaps, WooCommerce) is included automatically.
 
 ### Compliance Summary
 
@@ -290,10 +290,10 @@ wp rich-stats email-test --recipient=you@example.com
 # Show plugin/cron/DB status
 wp rich-stats status
 
-# WooCommerce funnel + revenue + top products (Premium)
+# WooCommerce funnel + revenue + top products
 wp rich-stats woocommerce --period=30d
 
-# Click-tracking summary (Premium)
+# Click-tracking summary
 wp rich-stats clicks --period=7d
 
 # Multisite: scope to blog ID 3
@@ -302,7 +302,7 @@ wp rich-stats overview --blog-id=3
 
 ---
 
-## REST API (Premium)
+## REST API
 
 Base URL: `https://yoursite.com/wp-json/rsa/v1/`
 
@@ -320,16 +320,16 @@ Authentication: **WordPress Application Passwords** (`Authorization: Basic base6
 | GET | `/user-flow` | Step-based path flow data (Miller columns) |
 | GET | `/user-flow/journey` | Page-to-page journey data |
 | GET | `/user-flow/sources` | Entry source breakdown |
-| GET | `/clicks` | Click element totals (premium) |
-| GET | `/heatmap` | Heatmap coordinates for a page (premium; supports `date_from`/`date_to`) |
-| GET | `/woocommerce` | WooCommerce funnel, revenue, and top-product data (premium; requires WooCommerce active) |
+| GET | `/clicks` | Click element totals |
+| GET | `/heatmap` | Heatmap coordinates for a page (supports `date_from`/`date_to`) |
+| GET | `/woocommerce` | WooCommerce funnel, revenue, and top-product data (requires WooCommerce active) |
 | GET | `/export` | CSV/JSON export (`data_type`: pageviews/sessions/clicks/referrers) |
 | GET | `/info` | Plugin version + site info (public — no auth required) |
 | POST | `/track` | Pageview ingest (nonce-protected, public) |
-| POST | `/ai/tool` | Structured analytics data for AI tool-calling. Free tools: overview, pages, audience, referrers, behavior. Premium tools: campaigns, user-flow, clicks, heatmap, woocommerce. Returns JSON — no LLM call server-side. Used by the PWA, desktop app, and multisite network dashboard. |
+| POST | `/ai/tool` | Structured analytics data for AI tool-calling. All tools available: overview, pages, audience, referrers, behavior, campaigns, user-flow, clicks, heatmap, woocommerce. Returns JSON — no LLM call server-side. Used by the PWA, desktop app, and multisite network dashboard. |
 | POST | `/verify-otp` | Validate 6-digit App Code for PWA pairing (public) |
 | GET/POST | `/user-settings` | Sync app site list across devices |
-| POST | `/purge-page` | Delete all data for a specific page (premium) |
+| POST | `/purge-page` | Delete all data for a specific page |
 
 **Note:** Page tracking uses WordPress AJAX (`admin-ajax.php?action=rsa_track`), not the REST API.
 
@@ -415,13 +415,10 @@ To report a security vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 
-Rich Statistics is licensed under the [GNU General Public License v2.0](LICENSE) or later, consistent with the WordPress ecosystem.
+Rich Statistics is licensed under the [GNU General Public License v3.0](LICENSE) or later. All features are free and open source — there is no premium tier, no licence key, and no external service integration.
 
 **Third-party components included in this distribution:**
 
 | Component | Version | License |
 |---|---|---|
 | [Chart.js](https://www.chartjs.org/) | 4.4.2 | MIT |
-| [Freemius WordPress SDK](https://freemius.com/) | 2.7.4+ | MIT / GPL |
-
-> **Freemius note:** The premium tier of this plugin is distributed through [Freemius](https://freemius.com/). Premium features (click tracking, heatmaps, REST API, PWA) are only available to active premium licence holders. Free-tier features remain fully GPL and are available to everyone.

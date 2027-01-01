@@ -59,11 +59,9 @@ jobs:
       - name: Run premium integration tests
         env:
           WP_TESTS_DIR: /tmp/wordpress-tests-lib
-          RSA_PREMIUM_TEST: '1'
         run: php vendor/bin/phpunit --no-coverage --testsuite integration
 
       - name: Run DDL tests with premium
         env:
           WP_TESTS_DIR: /tmp/wordpress-tests-lib
-          RSA_PREMIUM_TEST: '1'
         run: php vendor/bin/phpunit --no-coverage --testsuite ddl

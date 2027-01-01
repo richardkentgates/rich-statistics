@@ -2,8 +2,7 @@
 /**
  * Build Validation Tests
  *
- * Covers build.sh syntax, ZIP structure, version parity, and Freemius deploy
- * script logic.
+ * Covers build.sh syntax, ZIP structure, and version parity.
  *
  * @package RichStatistics\Tests
  */
@@ -43,11 +42,5 @@ class BuildValidationTest extends WP_UnitTestCase {
 		$versions = json_decode( file_get_contents( $versions_file ), true ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- test file, not production
 		$this->assertIsArray( $versions );
 		$this->assertContains( RSA_VERSION, $versions );
-	}
-
-	public function test_deploy_script_exists_and_is_readable(): void {
-		$deploy = RSA_DIR . 'bin/deploy-freemius.php';
-		$this->assertFileExists( $deploy );
-		$this->assertIsReadable( $deploy );
 	}
 }

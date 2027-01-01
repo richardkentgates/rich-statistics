@@ -38,8 +38,7 @@
 		cache       : {},        // keyed by endpoint+period
 		connState   : 'online',  // 'online' | 'offline' | 'site-down'
 		navOpen     : false,
-		isPremium   : false,
-		upgradeUrl  : '',        // Freemius upgrade URL
+		isPremium   : true,
 		channel     : 'stable',  // release channel from /info endpoint
 	};
 
