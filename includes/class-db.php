@@ -56,9 +56,12 @@ class RSA_DB {
 					]
 				);
 				foreach ( $sites as $blog_id ) {
-					switch_to_blog( $blog_id );
-					self::install();
-					restore_current_blog();
+					try {
+						switch_to_blog( $blog_id );
+						self::install();
+					} finally {
+						restore_current_blog();
+					}
 				}
 				$offset    += $batch_size;
 				$site_count = count( $sites );
@@ -75,9 +78,12 @@ class RSA_DB {
 	 * @param int $blog_id The blog ID.
 	 */
 	public static function on_new_blog( int $blog_id ): void {
-		switch_to_blog( $blog_id );
-		self::install();
-		restore_current_blog();
+		try {
+			switch_to_blog( $blog_id );
+			self::install();
+		} finally {
+			restore_current_blog();
+		}
 	}
 
 	/**
@@ -88,7 +94,17 @@ class RSA_DB {
 
 		$stored_version = get_option( self::OPTION_KEY, 0 );
 		if ( $stored_version >= self::SCHEMA_VERSION ) {
-			return;
+			// Guard against test environments where tables may have been
+			// dropped while the option persisted (e.g. WordPress test
+			// framework teardown). If the events table is missing,
+			// re-run dbDelta so all tables are recreated.
+			$table_exists = $wpdb->get_var( $wpdb->prepare(
+				'SHOW TABLES LIKE %s',
+				self::events_table()
+			) );
+			if ( $table_exists ) {
+				return;
+			}
 		}
 
 		$charset = $wpdb->get_charset_collate();
@@ -179,8 +195,6 @@ class RSA_DB {
 			product_name    VARCHAR(255)        DEFAULT NULL,
 			product_sku     VARCHAR(100)        DEFAULT NULL,
 			quantity        SMALLINT UNSIGNED   DEFAULT NULL,
-			order_total     DECIMAL(12,2)       DEFAULT NULL,
-			order_currency  VARCHAR(8)          DEFAULT NULL,
 			created_at      DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			PRIMARY KEY  (id),
 			KEY session_id  (session_id),
@@ -222,8 +236,13 @@ class RSA_DB {
 			'rsa_email_digest_enabled'     => 0,
 			'rsa_email_digest_frequency'   => 'weekly',
 			'rsa_email_digest_recipients'  => get_option( 'admin_email' ),
-
+			'rsa_email_digest_use_roles'   => 0,
 			'rsa_woocommerce_enabled'      => 1,
+			'rsa_beta_channel'             => 0,
+			'rsa_consent_banner'           => 0,
+			'rsa_consent_auto'             => 0,
+			'rsa_consent_styles'           => '{}',
+			'rsa_consent_banner_text'      => '',
 		];
 
 		foreach ( $defaults as $key => $value ) {
@@ -250,17 +269,17 @@ class RSA_DB {
 		global $wpdb;
 		$deleted  = 0;
 		$deleted += (int) $wpdb->delete(
-			$wpdb->prefix . 'rsa_events',
+			self::events_table(),
 			[ 'page' => $page ],
 			[ '%s' ]
 		);
 		$deleted += (int) $wpdb->delete(
-			$wpdb->prefix . 'rsa_clicks',
+			self::clicks_table(),
 			[ 'page' => $page ],
 			[ '%s' ]
 		);
 		$deleted += (int) $wpdb->delete(
-			$wpdb->prefix . 'rsa_heatmap',
+			self::heatmap_table(),
 			[ 'page' => $page ],
 			[ '%s' ]
 		);
@@ -284,12 +303,15 @@ class RSA_DB {
 				]
 			);
 			foreach ( $sites as $blog_id ) {
-				switch_to_blog( $blog_id );
-				self::drop_site_tables();
-				restore_current_blog();
+				try {
+					switch_to_blog( $blog_id );
+					self::drop_site_tables();
+				} finally {
+					restore_current_blog();
+				}
 			}
 			// Clean network-level options from sitemeta.
-			delete_site_option( 'rsa_network_settings' );
+			delete_site_option( 'rsa_default_retention_days' );
 			delete_site_option( 'rsa_network_disable_tracker' );
 		} else {
 			self::drop_site_tables();
@@ -322,7 +344,15 @@ class RSA_DB {
 			'rsa_email_digest_enabled',
 			'rsa_email_digest_frequency',
 			'rsa_email_digest_recipients',
+			'rsa_email_digest_use_roles',
 			'rsa_woocommerce_enabled',
+			'rsa_beta_channel',
+			'rsa_consent_banner',
+			'rsa_consent_auto',
+			'rsa_consent_styles',
+			'rsa_consent_banner_text',
+			'rsa_enabled_post_types',
+			'rsa_allowed_roles',
 			'rsa_db_version',
 		);
 		$placeholders = implode( ',', array_fill( 0, count( $options ), '%s' ) );
@@ -340,7 +370,7 @@ class RSA_DB {
 		global $wpdb;
 
 		$days    = $days ?? (int) get_option( 'rsa_retention_days', 90 );
-		$cutoff  = wp_date( 'Y-m-d H:i:s', strtotime( "-{$days} days" ) );
+		$cutoff  = gmdate( 'Y-m-d H:i:s', strtotime( "-{$days} days" ) );
 		$deleted = 0;
 		$start   = microtime( true );
 
@@ -370,7 +400,7 @@ class RSA_DB {
 			} while ( $result > 0 );
 		}
 
-		$cutoff_date = wp_date( 'Y-m-d', strtotime( "-{$days} days" ) );
+		$cutoff_date = gmdate( 'Y-m-d', strtotime( "-{$days} days" ) );
 		do {
 			$result   = $wpdb->query(
 				$wpdb->prepare(
@@ -395,8 +425,8 @@ class RSA_DB {
 	public static function aggregate_heatmap(): void {
 		global $wpdb;
 
-		$yesterday = wp_date( 'Y-m-d', strtotime( '-1 day' ) );
-		$today     = wp_date( 'Y-m-d', strtotime( '0 day' ) );
+		$yesterday = gmdate( 'Y-m-d', strtotime( '-1 day' ) );
+		$today     = gmdate( 'Y-m-d', strtotime( '0 day' ) );
 
 		$wpdb->query(
 			$wpdb->prepare(
@@ -454,10 +484,13 @@ class RSA_DB {
 					]
 				);
 				foreach ( $sites as $blog_id ) {
-					switch_to_blog( $blog_id );
-					self::prune_old_data();
-					self::aggregate_heatmap();
-					restore_current_blog();
+					try {
+						switch_to_blog( $blog_id );
+						self::prune_old_data();
+						self::aggregate_heatmap();
+					} finally {
+						restore_current_blog();
+					}
 				}
 				$offset    += $batch_size;
 				$site_count = count( $sites );
@@ -479,10 +512,16 @@ class RSA_DB {
 	}
 
 	public static function on_new_blog_event( $new_site ): void {
+		if ( ! function_exists( 'is_plugin_active_for_network' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
 		if ( is_plugin_active_for_network( plugin_basename( RSA_FILE ) ) ) {
-			switch_to_blog( $new_site->blog_id );
-			self::install();
-			restore_current_blog();
+			try {
+				switch_to_blog( $new_site->blog_id );
+				self::install();
+			} finally {
+				restore_current_blog();
+			}
 		}
 	}
 }

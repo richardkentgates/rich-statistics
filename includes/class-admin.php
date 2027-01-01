@@ -43,150 +43,7 @@ class RSA_Admin {
 		add_action( 'show_user_profile', [ __CLASS__, 'profile_webapp_section' ], 1 );
 		add_action( 'edit_user_profile', [ __CLASS__, 'profile_webapp_section' ], 1 );
 		add_action( 'admin_enqueue_scripts', [ __CLASS__, 'enqueue_profile_assets' ] );
-
-		// Serve the PWA at yoursite.com/rs-app/.
-		add_action( 'init', [ __CLASS__, 'register_app_rewrite' ] );
-		add_filter( 'query_vars', [ __CLASS__, 'add_app_query_var' ] );
-		add_action( 'template_redirect', [ __CLASS__, 'serve_app' ] );
-		add_action( 'template_redirect', [ __CLASS__, 'serve_manifest' ] );
-	}
-
-	/** Register rewrite rules for the PWA app. */
-	public static function register_app_rewrite(): void {
-		add_rewrite_rule( '^rs-app/?$', 'index.php?rsa_app=1', 'top' );
-		add_rewrite_rule( '^rs-app/manifest\.json$', 'index.php?rsa_manifest=1', 'top' );
-	}
-
-	/**
-	 * Add custom query variables for the PWA app.
-	 *
-	 * @param array $vars Query variables.
-	 * @return array Modified query variables.
-	 */
-	public static function add_app_query_var( array $vars ): array {
-		$vars[] = 'rsa_app';
-		$vars[] = 'rsa_manifest';
-		return $vars;
-	}
-
-	/**
-	 * Output the PWA shell when visiting /rs-app/.
-	 * Injects RSA_CONFIG with the site URL and replaces relative asset
-	 * references with absolute plugin URLs so the JS/CSS/SW load correctly.
-	 */
-	public static function serve_app(): void {
-		if ( ! get_query_var( 'rsa_app' ) ) {
-			return;
-		}
-
-		// Require WP login — without a valid session the injected nonce is for
-		// user 0 and all REST calls will fail with 401.
-		if ( ! is_user_logged_in() ) {
-			wp_safe_redirect( wp_login_url( home_url( 'rs-app/' ) ) );
-			exit;
-		}
-
-		// App is available to all authenticated users.
-		// Premium features are gated at the REST API level.
-		// Freemius handles license management and provides upgrade prompts.
-
-		$assets_url = RSA_URL . 'docs/app/';
-		$site_url   = get_site_url();
-		$app_url    = trailingslashit( home_url( 'rs-app' ) );
-
-		nocache_headers();
-		header( 'Content-Type: text/html; charset=UTF-8' );
-
-		$template = RSA_DIR . 'docs/app/index.html';
-		$html     = file_get_contents( $template ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local file
-
-		// Inject RSA_CONFIG before </head> so config.js / app.js can read it.
-		$current_user  = wp_get_current_user();
-		$is_premium    = function_exists( 'rs_fs' ) && rs_fs()->can_use_premium_code__premium_only();
-		$config_script = '<script>window.RSA_CONFIG = ' . wp_json_encode(
-			[
-				'autoSiteUrl'   => $site_url,
-				'appUrl'        => $app_url,
-				'env'           => RSA_APP_ENV,
-				'nonce'         => wp_create_nonce( 'wp_rest' ),
-				'autoLabel'     => get_bloginfo( 'name' ),
-				'isPremium'     => $is_premium,
-				'upgradeUrl'    => function_exists( 'rs_fs' ) ? rs_fs()->get_upgrade_url() : '',
-				'appVersion'    => RSA_VERSION,
-				'minAppVersion' => RSA_MIN_APP_VERSION,
-			]
-		) . ';</script>';
-		$html          = str_replace( '</head>', $config_script . '</head>', $html );
-
-		// Rewrite relative asset src/href to absolute plugin URLs.
-		// Append ?v=RSA_VERSION so browsers fetch fresh assets after each plugin update.
-		$v    = rawurlencode( RSA_VERSION );
-		$html = str_replace(
-			[ 'href="app.css"', 'src="./chart.min.js"', 'src="config.js"', 'src="app.js"', "register( 'sw.js' )" ],
-			[
-				'href="' . esc_url( $assets_url . 'app.css?v=' . $v ) . '"',
-				'src="' . esc_url( $assets_url . 'chart.min.js?v=' . $v ) . '"',
-				'src="' . esc_url( $assets_url . 'config.js?v=' . $v ) . '"',
-				'src="' . esc_url( $assets_url . 'app.js?v=' . $v ) . '"',
-				"register( '" . esc_url( $assets_url . 'sw.js?v=' . $v ) . "' )",
-			],
-			$html
-		);
-
-		// Manifest and icons.
-		$html = str_replace(
-			[ 'href="manifest.json"', 'href="icons/icon-192.png"', 'href="icons/icon-64.png"', 'src="icons/icon-192.png"', 'src="icons/icon-64.png"' ],
-			[ 'href="' . esc_url( home_url( 'rs-app/manifest.json' ) ) . '"', 'href="' . esc_url( $assets_url . 'icons/icon-192.png' ) . '"', 'href="' . esc_url( $assets_url . 'icons/icon-64.png' ) . '"', 'src="' . esc_url( $assets_url . 'icons/icon-192.png' ) . '"', 'src="' . esc_url( $assets_url . 'icons/icon-64.png' ) . '"' ],
-			$html
-		);
-
-		echo $html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- sanitised HTML from our own plugin file
-		exit;
-	}
-
-	/**
-	 * Serve the PWA manifest dynamically so start_url and scope match /rs-app/.
-	 */
-	public static function serve_manifest(): void {
-		if ( ! get_query_var( 'rsa_manifest' ) ) {
-			return;
-		}
-
-		$app_url    = trailingslashit( home_url( 'rs-app' ) );
-		$assets_url = RSA_URL . 'docs/app/';
-
-		$manifest = [
-			'name'             => get_bloginfo( 'name' ) . ' — Statistics',
-			'short_name'       => __( 'Rich Stats', 'rich-statistics' ),
-			'description'      => __( 'Privacy-first analytics for your WordPress site.', 'rich-statistics' ),
-			'start_url'        => $app_url,
-			'scope'            => $app_url,
-			'display'          => 'standalone',
-			'orientation'      => 'any',
-			'theme_color'      => '#2e6f8e',
-			'background_color' => '#f0f6fa',
-			'icons'            => [
-				[
-					'src'     => $assets_url . 'icons/icon-192.png',
-					'sizes'   => '192x192',
-					'type'    => 'image/png',
-					'purpose' => 'any maskable',
-				],
-				[
-					'src'     => $assets_url . 'icons/icon-512.png',
-					'sizes'   => '512x512',
-					'type'    => 'image/png',
-					'purpose' => 'any maskable',
-				],
-			],
-			'categories'       => [ 'productivity', 'utilities' ],
-			'lang'             => 'en',
-		];
-
-		nocache_headers();
-		header( 'Content-Type: application/manifest+json; charset=UTF-8' );
-		echo wp_json_encode( $manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES );
-		exit;
+		add_action( 'rsa_freemius_sync_beta', [ __CLASS__, 'run_freemius_sync' ] );
 	}
 
 	/**
@@ -464,9 +321,9 @@ class RSA_Admin {
 			$date_from = sanitize_text_field( wp_unslash( $_GET['date_from'] ?? '' ) );
 			$date_to   = sanitize_text_field( wp_unslash( $_GET['date_to'] ?? '' ) );
 			if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date_from ) ) {
-				$date_from = date( 'Y-m-d', strtotime( '-30 days', current_time( 'timestamp' ) ) ); } // phpcs:ignore WordPress.DateTime.RestrictedFunctions.date_date
+				$date_from = gmdate( 'Y-m-d', strtotime( '-30 days' ) ); }
 			if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date_to ) ) {
-				$date_to = date( 'Y-m-d', current_time( 'timestamp' ) ); } // phpcs:ignore WordPress.DateTime.RestrictedFunctions.date_date
+				$date_to = gmdate( 'Y-m-d' ); }
 		}
 
 		$page_filters = [
@@ -757,9 +614,11 @@ class RSA_Admin {
 	/**
 	 * Get all trackable pages (public post types, all non-trash statuses).
 	 *
+	 * @param int $limit  Maximum posts to return. -1 for unlimited (default).
+	 * @param int $offset Number of posts to skip (default 0).
 	 * @return array Associative array of path => title.
 	 */
-	public static function get_trackable_pages(): array {
+	public static function get_trackable_pages( int $limit = -1, int $offset = 0 ): array {
 		// All public post types, all non-trash statuses — same source used
 		// for purge eligibility checks so the two stay in sync automatically.
 		$post_types = array_diff(
@@ -767,11 +626,15 @@ class RSA_Admin {
 			[ 'attachment' ]
 		);
 
+		// WordPress get_posts ignores offset when numberposts is -1.
+		$effective_offset = ( $limit > 0 ) ? $offset : 0;
+
 		$posts = get_posts(
 			[
 				'post_type'     => $post_types,
 				'post_status'   => [ 'publish', 'draft', 'private', 'pending', 'future' ],
-				'numberposts'   => -1,
+				'numberposts'   => $limit,
+				'offset'        => $effective_offset,
 				'no_found_rows' => true,
 				'orderby'       => 'post_title',
 				'order'         => 'ASC',
@@ -889,7 +752,7 @@ class RSA_Admin {
 				$headers = [ 'session_id', 'page', 'referrer_domain', 'os', 'browser', 'browser_version', 'language', 'timezone', 'viewport_w', 'viewport_h', 'time_on_page', 'bot_score', 'created_at' ];
 		}
 
-		$filename = 'rich-statistics-' . $data_type . '-' . date( 'Y-m-d', current_time( 'timestamp' ) ) . '.csv'; // phpcs:ignore WordPress.DateTime.RestrictedFunctions.date_date
+		$filename = 'rich-statistics-' . $data_type . '-' . gmdate( 'Y-m-d' ) . '.csv';
 		header( 'Content-Type: text/csv; charset=utf-8' );
 		header( 'Content-Disposition: attachment; filename="' . $filename . '"' );
 		header( 'Pragma: no-cache' );
@@ -932,6 +795,10 @@ class RSA_Admin {
 			'rsa_email_digest_use_roles'   => 'absint',
 			'rsa_woocommerce_enabled'      => 'absint',
 			'rsa_beta_channel'             => 'absint',
+			'rsa_consent_banner'           => 'absint',
+			'rsa_consent_auto'             => 'absint',
+			'rsa_consent_styles'           => [ __CLASS__, 'sanitize_json_field' ],
+			'rsa_consent_banner_text'      => 'sanitize_textarea_field',
 		];
 
 		foreach ( $fields as $key => $sanitizer ) {
@@ -978,18 +845,9 @@ class RSA_Admin {
 		);
 		update_option( 'rsa_allowed_roles', $safe_roles );
 
-		// Sync beta channel preference with Freemius.
-		if ( function_exists( 'rs_fs' ) && rs_fs()->is_connected() ) {
-			$is_beta = get_option( 'rsa_beta_channel' ) ? 'true' : 'false';
-			// Call the same Freemius API endpoint that the AJAX handler uses.
-			rs_fs()->get_api_site_scope()->call(
-				'/plugin-tags/beta-mode.json',
-				'put',
-				[
-					'is_beta' => $is_beta,
-					'fields'  => 'is_beta',
-				]
-			);
+		// Schedule non-blocking Freemius sync if beta channel changed.
+		if ( isset( $_POST['rsa_beta_channel'] ) ) {
+			self::schedule_freemius_sync();
 		}
 
 		wp_safe_redirect(
@@ -1002,6 +860,47 @@ class RSA_Admin {
 			)
 		);
 		exit;
+	}
+
+	// ----------------------------------------------------------------
+	// Freemius sync: non-blocking cron-based beta channel sync.
+	// ----------------------------------------------------------------
+
+	/**
+	 * Schedule a one-time cron event to sync beta channel with Freemius.
+	 *
+	 * Called from save_settings() when rsa_beta_channel is updated.
+	 */
+	public static function schedule_freemius_sync(): void {
+		if ( ! wp_next_scheduled( 'rsa_freemius_sync_beta' ) ) {
+			wp_schedule_single_event( time() + 30, 'rsa_freemius_sync_beta' );
+		}
+	}
+
+	/**
+	 * Run the Freemius beta sync via cron.
+	 *
+	 * Errors are suppressed so a slow / unavailable Freemius API never
+	 * white-screens the cron runner.
+	 */
+	public static function run_freemius_sync(): void {
+		if ( ! function_exists( 'rs_fs' ) || ! rs_fs()->is_connected() ) {
+			return;
+		}
+		try {
+			$is_beta = get_option( 'rsa_beta_channel' ) ? 'true' : 'false';
+			rs_fs()->get_api_site_scope()->call(
+				'/plugin-tags/beta-mode.json',
+				'put',
+				[
+					'is_beta' => $is_beta,
+					'fields'  => 'is_beta',
+				]
+			);
+		} catch ( \Exception $e ) {
+			// Freemius API failure must not block cron.
+			unset( $e );
+		}
 	}
 
 	// ----------------------------------------------------------------
@@ -1428,5 +1327,20 @@ class RSA_Admin {
 		if ( isset( $page_help[ $screen->id ] ) ) {
 			$screen->add_help_tab( $page_help[ $screen->id ] );
 		}
+	}
+
+	/**
+	 * Sanitize a JSON string by parsing and re-encoding it.
+	 * Returns '{}' if the input is invalid JSON.
+	 *
+	 * @param string $json Raw JSON string.
+	 * @return string Sanitized JSON string.
+	 */
+	public static function sanitize_json_field( string $json ): string {
+		$decoded = json_decode( $json, true );
+		if ( ! is_array( $decoded ) ) {
+			return '{}';
+		}
+		return wp_json_encode( $decoded );
 	}
 }

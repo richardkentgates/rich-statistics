@@ -29,16 +29,16 @@ class RSA_Analytics {
 	 * @return array  Associative array with 'start' and 'end' keys.
 	 */
 	public static function period_range( string $period, string $date_from = '', string $date_to = '' ): array {
-		// Use WordPress local time so date bucketing matches the site's configured timezone.
-		$now = current_time( 'timestamp' );
+		// Use UTC so period boundaries align with database created_at (UTC).
+		$now = time();
 		if ( 'custom' === $period && $date_from && $date_to ) {
 			$start = strtotime( $date_from . ' 00:00:00' );
 			$end   = strtotime( $date_to . ' 23:59:59' );
 			if ( $start > $end ) {
 				[ $start, $end ] = array( $end, $start ); }
 			return array(
-				'start' => date( 'Y-m-d H:i:s', $start ), // phpcs:ignore WordPress.DateTime.RestrictedFunctions.date_date
-				'end'   => date( 'Y-m-d H:i:s', $end ),   // phpcs:ignore WordPress.DateTime.RestrictedFunctions.date_date
+				'start' => gmdate( 'Y-m-d H:i:s', $start ),
+				'end'   => gmdate( 'Y-m-d H:i:s', $end ),
 			);
 		}
 		switch ( $period ) {
@@ -52,18 +52,18 @@ class RSA_Analytics {
 				$start = strtotime( '-90 days', $now );
 				break;
 			case 'thismonth':
-				$start = strtotime( date( 'Y-m-01', $now ) ); // phpcs:ignore WordPress.DateTime.RestrictedFunctions.date_date
+				$start = strtotime( gmdate( 'Y-m-01', $now ) );
 				break;
 			case 'lastmonth':
-				$start = strtotime( date( 'Y-m-01', strtotime( '-1 month', $now ) ) ); // phpcs:ignore WordPress.DateTime.RestrictedFunctions.date_date
-				$now   = strtotime( date( 'Y-m-t', strtotime( '-1 month', $now ) ) . ' 23:59:59' ); // phpcs:ignore WordPress.DateTime.RestrictedFunctions.date_date
+				$start = strtotime( gmdate( 'Y-m-01', strtotime( '-1 month', $now ) ) );
+				$now   = strtotime( gmdate( 'Y-m-t', strtotime( '-1 month', $now ) ) . ' 23:59:59' );
 				break;
 			default: // Default 30d.
 				$start = strtotime( '-30 days', $now );
 		}
 		return array(
-			'start' => date( 'Y-m-d H:i:s', $start ), // phpcs:ignore WordPress.DateTime.RestrictedFunctions.date_date
-			'end'   => date( 'Y-m-d H:i:s', $now ),   // phpcs:ignore WordPress.DateTime.RestrictedFunctions.date_date
+			'start' => gmdate( 'Y-m-d H:i:s', $start ),
+			'end'   => gmdate( 'Y-m-d H:i:s', $now ),
 		);
 	}
 
@@ -1084,7 +1084,7 @@ class RSA_Analytics {
 		// Query raw clicks directly so data is always current (no nightly aggregation lag).
 		$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- real-time analytics
 			$wpdb->prepare(
-				"SELECT ROUND(x_pct / 2) * 2 AS x_pct, ROUND(y_pct / 2) * 2 AS y_pct, COUNT(*) AS weight FROM `{$wpdb->prefix}rsa_clicks` WHERE page = %s AND created_at BETWEEN %s AND %s AND x_pct IS NOT NULL AND y_pct IS NOT NULL GROUP BY x_pct, y_pct ORDER BY weight DESC",
+				"SELECT ROUND(x_pct / 2) * 2 AS x_pct, ROUND(y_pct / 2) * 2 AS y_pct, COUNT(*) AS weight FROM `{$wpdb->prefix}rsa_clicks` WHERE page = %s AND created_at BETWEEN %s AND %s AND x_pct IS NOT NULL AND y_pct IS NOT NULL GROUP BY ROUND(x_pct / 2) * 2, ROUND(y_pct / 2) * 2 ORDER BY weight DESC",
 				$page,
 				$range['start'],
 				$range['end']
@@ -1150,38 +1150,18 @@ class RSA_Analytics {
 	 * @param string $format  Export format (json or csv).
 	 * @return string  Exported data.
 	 */
+	/**
+	 * Export raw events (deprecated — use export_data('pageviews', …) instead).
+	 *
+	 * @deprecated 2.4.27 Use RSA_Analytics::export_data( 'pageviews', … )
+	 *
+	 * @param string $period Period key.
+	 * @param string $format json | csv.
+	 * @return string Exported data.
+	 */
 	public static function export_events( string $period = '90d', string $format = 'json' ): string {
-		global $wpdb;
-		$range = self::period_range( $period );
-
-		$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- data export, no caching appropriate
-			$wpdb->prepare(
-				"SELECT session_id, page, referrer_domain, os, browser, browser_version, language, timezone, viewport_w, viewport_h, time_on_page, created_at FROM `{$wpdb->prefix}rsa_events` WHERE created_at BETWEEN %s AND %s AND bot_score < %d ORDER BY created_at ASC",
-				$range['start'],
-				$range['end'],
-				self::bot_threshold()
-			),
-			ARRAY_A
-		);
-
-		if ( 'csv' === $format ) {
-			if ( empty( $rows ) ) {
-				return '';
-			}
-			// Use fputcsv for RFC 4180 compliance — handles commas, quotes, and newlines in values.
-			$handle = fopen( 'php://temp', 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- php://temp stream, not file system
-			fwrite( $handle, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- php://temp stream, not file system
-			fputcsv( $handle, array_keys( $rows[0] ) );
-			foreach ( $rows as $row ) {
-				fputcsv( $handle, array_values( $row ) );
-			}
-			rewind( $handle );
-			$csv = stream_get_contents( $handle );
-			fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- php://temp stream, not file system
-			return $csv;
-		}
-
-		return wp_json_encode( $rows );
+		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- delegated method handles escaping
+		return self::export_data( 'pageviews', $period, $format );
 	}
 
 	/**
@@ -1391,11 +1371,11 @@ class RSA_Analytics {
 	// ----------------------------------------------------------------
 
 	/**
-	 * WooCommerce: product views, add-to-cart events, orders, revenue.
+	 * WooCommerce: product views, add-to-cart events, and order completions.
 	 *
 	 * @param string $period  Period key.
 	 * @param array  $filters Optional filters (date_from, date_to).
-	 * @return array  Top products, orders, revenue, funnel data.
+	 * @return array  Top products and funnel data.
 	 */
 	public static function get_woocommerce( string $period = '30d', array $filters = array() ): array {
 		global $wpdb;
@@ -1404,8 +1384,6 @@ class RSA_Analytics {
 			'top_products_viewed' => array(),
 			'top_products_cart'   => array(),
 			'orders_count'        => 0,
-			'revenue_total'       => 0.0,
-			'revenue_by_day'      => array(),
 			'funnel'              => array(
 				'views'  => 0,
 				'cart'   => 0,
@@ -1466,23 +1444,11 @@ class RSA_Analytics {
 			ARRAY_A
 		);
 
-		// Order count and total revenue.
+		// Order count.
 		$orders_row = $wpdb->get_row( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- real-time analytics
 			$wpdb->prepare(
-				"SELECT COUNT(*) AS cnt, SUM(order_total) AS revenue
+				"SELECT COUNT(*) AS cnt
 				 FROM `{$wpdb->prefix}rsa_wc_events` WHERE event_type = 'wc_order_complete' AND created_at BETWEEN %s AND %s",
-				$range['start'],
-				$range['end']
-			),
-			ARRAY_A
-		);
-
-		// Revenue by day for chart.
-		$revenue_days = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- real-time analytics
-			$wpdb->prepare(
-				"SELECT DATE(created_at) AS day, SUM(order_total) AS revenue
-				 FROM `{$wpdb->prefix}rsa_wc_events` WHERE event_type = 'wc_order_complete' AND created_at BETWEEN %s AND %s
-				 GROUP BY day ORDER BY day ASC",
 				$range['start'],
 				$range['end']
 			),
@@ -1493,8 +1459,6 @@ class RSA_Analytics {
 			'top_products_viewed' => (array) $top_viewed,
 			'top_products_cart'   => (array) $top_cart,
 			'orders_count'        => (int) ( $orders_row['cnt'] ?? 0 ),
-			'revenue_total'       => round( (float) ( $orders_row['revenue'] ?? 0 ), 2 ),
-			'revenue_by_day'      => (array) $revenue_days,
 			'funnel'              => $funnel,
 		);
 	}

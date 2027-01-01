@@ -27,6 +27,18 @@ jobs:
             exit 1
           fi
 
+  tests:
+    uses: ./.github/workflows/job-run-tests.yml
+
+  test-premium:
+    uses: ./.github/workflows/job-test-premium.yml
+
+  test-multisite:
+    uses: ./.github/workflows/job-test-multisite.yml
+
+  test-woocommerce:
+    uses: ./.github/workflows/job-test-woocommerce.yml
+
   resolve-version:
     runs-on: ubuntu-latest
     needs: guard
@@ -40,7 +52,7 @@ jobs:
 
   build-zip:
     uses: ./.github/workflows/job-build-zip.yml
-    needs: resolve-version
+    needs: [resolve-version, tests, test-premium, test-multisite, test-woocommerce]
     with:
       version: ${{ needs.resolve-version.outputs.version }}
       artifact-name: rich-statistics
@@ -49,21 +61,21 @@ jobs:
   upload-freemius:
     name: Upload ZIP to Freemius
     runs-on: ubuntu-latest
-    needs: [resolve-version, build-zip]
-    if: startsWith(github.ref, 'refs/tags/')
+    needs: [resolve-version, build-zip, tests, test-premium, test-multisite, test-woocommerce]
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
 
     steps:
       - name: Setup PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240
         with:
           php-version: '8.1'
           extensions: curl, json, mbstring
 
       - name: Checkout (for deploy script + SDK)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
       - name: Download ZIP artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: rich-statistics-${{ needs.resolve-version.outputs.version }}
           path: build
@@ -97,20 +109,20 @@ jobs:
   release:
     name: PWA snapshot + GitHub Release
     runs-on: ubuntu-latest
-    needs: [resolve-version, build-zip]
+    needs: [resolve-version, build-zip, tests, test-premium, test-multisite, test-woocommerce]
     permissions:
       contents: write
       actions: read
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 0
 
       - name: Download ZIP artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: rich-statistics-${{ needs.resolve-version.outputs.version }}
           path: build
@@ -122,7 +134,7 @@ jobs:
           echo "sha256=${HASH}" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
           files: |
             build/rich-statistics-${{ needs.resolve-version.outputs.version }}.zip
@@ -147,22 +159,19 @@ jobs:
           # This forces all browsers to invalidate the old cache and fetch fresh assets.
           VERSION="${{ needs.resolve-version.outputs.version }}"
           CACHE_NAME="rsa-$(echo "$VERSION" | tr '.' '-')"
-          sed -i "s/: 'rsa-[0-9]\+-[0-9]\+-[0-9]\+'/: '${CACHE_NAME}'/" docs/app/sw.js
+          sed -i "s/: 'rsa-[0-9]\+-[0-9]\+-[0-9]\+'/: '${CACHE_NAME}'/" docs/sw.js
 
       - name: Create versioned PWA snapshots (stable + beta)
         run: |
           VERSION="${{ needs.resolve-version.outputs.version }}"
           for CHANNEL in stable beta; do
-            APP_VERSIONED="docs/app/v/${VERSION}/${CHANNEL}"
+            APP_VERSIONED="docs/v/${VERSION}/${CHANNEL}"
             if [ ! -d "$APP_VERSIONED" ]; then
               mkdir -p "$APP_VERSIONED"
               for f in index.html app.js app.css config.js sw.js sw-init.js manifest.json chart.min.js; do
-                [ -f "docs/app/${f}" ] && cp "docs/app/${f}" "$APP_VERSIONED/${f}"
+                [ -f "docs/${f}" ] && cp "docs/${f}" "$APP_VERSIONED/${f}"
               done
-              for f in index-dev.html index-test.html config-dev.js config-test.js; do
-                [ -f "docs/app/${f}" ] && cp "docs/app/${f}" "$APP_VERSIONED/${f}"
-              done
-              [ -d "docs/app/icons" ] && cp -r "docs/app/icons" "$APP_VERSIONED/icons"
+              [ -d "docs/icons" ] && cp -r "docs/icons" "$APP_VERSIONED/icons"
             fi
           done
 
@@ -172,16 +181,39 @@ jobs:
           # Lists only stable channel versions.
           python3 << 'PYEOF'
           import json, pathlib
-          v_dir = pathlib.Path('docs/app/v')
+          v_dir = pathlib.Path('docs/v')
           versions = sorted(
               [d.name for d in v_dir.iterdir() if d.is_dir()],
               key=lambda x: list(map(int, x.split('.')))
           )
-          pathlib.Path('docs/app/versions.json').write_text(json.dumps(versions))
+          pathlib.Path('docs/versions.json').write_text(json.dumps(versions))
           # Also generate versions-beta.json for the beta channel
           # (pointing to the same version directories — beta snapshots are subdirs)
-          pathlib.Path('docs/app/versions-beta.json').write_text(json.dumps(versions))
+          pathlib.Path('docs/versions-beta.json').write_text(json.dumps(versions))
           PYEOF
+
+      - name: Generate dist/update.json for the PWA update banner
+        run: |
+          # The PWA (loaded from richstatistics.com, GitHub Pages) fetches
+          # /dist/update.json relative to its own origin to decide whether to
+          # show the desktop-update banner. Generate it here with GitHub
+          # Releases download URLs (binaries are attached to this release).
+          VERSION="${{ needs.resolve-version.outputs.version }}"
+          REPO="${{ github.repository }}"
+          BASE="https://github.com/${REPO}/releases/download/v${VERSION}"
+          mkdir -p docs/dist
+          cat > docs/dist/update.json << EOF
+          {
+            "version": "${VERSION}",
+            "pub_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "notes": "",
+            "platforms": {
+              "linux-x86_64": { "url": "${BASE}/rich-statistics-linux-amd64.deb", "signature": "" },
+              "linux-aarch64": { "url": "${BASE}/rich-statistics-linux-arm64.deb", "signature": "" },
+              "windows-x86_64": { "url": "${BASE}/rich-statistics-windows.exe", "signature": "" }
+            }
+          }
+          EOF
 
       - name: Prune old snapshot directories (keep last 12)
         run: |
@@ -189,7 +221,7 @@ jobs:
           # from both the v/ directory and versions.json.
           python3 << 'PYEOF'
           import json, shutil, pathlib
-          v_dir = pathlib.Path('docs/app/v')
+          v_dir = pathlib.Path('docs/v')
           all_v = sorted(
               [d.name for d in v_dir.iterdir() if d.is_dir()],
               key=lambda x: list(map(int, x.split('.')))
@@ -204,8 +236,8 @@ jobs:
               [d.name for d in v_dir.iterdir() if d.is_dir()],
               key=lambda x: list(map(int, x.split('.')))
           )
-          pathlib.Path('docs/app/versions.json').write_text(json.dumps(remaining))
-          pathlib.Path('docs/app/versions-beta.json').write_text(json.dumps(remaining))
+          pathlib.Path('docs/versions.json').write_text(json.dumps(remaining))
+          pathlib.Path('docs/versions-beta.json').write_text(json.dumps(remaining))
           PYEOF
 
       - name: Commit and push PWA snapshots to main
@@ -213,7 +245,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add docs/app/v/ docs/app/versions.json docs/app/versions-beta.json docs/app/sw.js
+          git add docs/v/ docs/versions.json docs/versions-beta.json docs/sw.js docs/dist/
           git diff --cached --quiet && exit 0
           git commit -m "chore: add PWA snapshot v${{ needs.resolve-version.outputs.version }} and prune old versions"
           git fetch origin main
@@ -222,58 +254,56 @@ jobs:
 
   build-desktop:
     uses: ./.github/workflows/job-build-desktop.yml
-    needs: release
-    if: startsWith(github.ref, 'refs/tags/')
+    needs: [release, tests, test-premium, test-multisite, test-woocommerce]
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     with:
-      target-path: /var/www/rs-app/public_html/dist
-      server-host: app.richstatistics.com
-      updater-url: https://app.richstatistics.com/dist/update.json
-      apt-script: rsa-apt-repo-update
-      update-json-script: rsa-gen-update-json
       artifact-prefix: rich-statistics
       stamp-version: true
       # The release job commits PWA snapshots to main. Use main so the
       # desktop build bundles the exact snapshots that were just committed,
       # rather than recreating them from the tag ref (which lacks the commit).
       checkout-ref: main
-    secrets: inherit
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
 
-  ping-deploy:
-    name: Deploy PWA to production
+  attach-desktop-to-release:
+    name: Attach desktop binaries to GitHub Release
     runs-on: ubuntu-latest
-    needs: [release, build-desktop]
-    if: startsWith(github.ref, 'refs/tags/')
+    needs: [resolve-version, build-desktop]
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
     steps:
-      - name: Sync docs/app/ via deploy webhook
-        run: |
-          set -euo pipefail
-          max_retries=3
-          retry=0
-          while [ $retry -lt $max_retries ]; do
-            echo "Webhook attempt $((retry + 1))/$max_retries..."
-            if curl -fsS -X POST \
-              -H "X-Deploy-Token: ${{ secrets.DEPLOY_WEBHOOK_TOKEN }}" \
-              https://app.richstatistics.com/_deploy/; then
-              echo "Webhook succeeded."
-              break
-            fi
-            retry=$((retry + 1))
-            if [ $retry -lt $max_retries ]; then
-              echo "Webhook failed, retrying in 10s..."
-              sleep 10
-            else
-              echo "ERROR: Webhook failed after $max_retries attempts."
-              exit 1
-            fi
-          done
+      - name: Download desktop artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: rich-statistics-*
+          path: desktop
+          merge-multiple: true
 
-      - name: Smoke test — verify production server is serving PWA
+      - name: Attach to GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
+        with:
+          files: |
+            desktop/**/*.deb
+            desktop/**/*.exe
+
+  verify-pages:
+    name: Verify GitHub Pages serves the PWA
+    runs-on: ubuntu-latest
+    needs: [release]
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Smoke test — PWA served from GitHub Pages
         run: |
-          echo "Waiting 5s for deploy to settle..."
-          sleep 5
-          STATUS=$(curl -fsS -o /dev/null -w "%{http_code}" https://app.richstatistics.com/ || true)
+          # GitHub Pages rebuilds automatically from /docs on main — no
+          # deploy step. This just verifies the result (non-fatal: DNS
+          # cutover timing is a human step, and Pages builds take a minute).
+          sleep 60
+          STATUS=$(curl -fsS -o /dev/null -w "%{http_code}" https://richstatistics.com/ || true)
           if [ "$STATUS" = "200" ]; then
-            echo "Smoke test passed — production server responding with HTTP 200."
+            echo "PWA served at richstatistics.com (HTTP 200)."
           else
-            echo "WARNING: Production server returned HTTP ${STATUS} — deploy may be incomplete."
+            echo "NOTE: richstatistics.com returned HTTP ${STATUS} — expected until DNS points at GitHub Pages."
           fi
