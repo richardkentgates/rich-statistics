@@ -1,8 +1,8 @@
 <?php
 /**
  * WP-CLI commands for Rich Statistics.
- * Core commands available in the FREE tier; campaign, user-flow, export,
- * click, and WooCommerce commands require a Premium licence.
+ * All commands are available to every user — all features are free and
+ * open source (GPL-3.0).
  *
  * Usage:
  *   wp rich-stats overview [--period=30d] [--blog-id=<id>]

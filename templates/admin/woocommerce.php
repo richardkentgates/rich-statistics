@@ -2,7 +2,6 @@
 /**
  * WooCommerce analytics — product views, add-to-cart events, orders, and revenue.
  *
- *
  * @package RichStatistics
  *
  * @license GPL-3.0-or-later
