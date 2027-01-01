@@ -22,8 +22,8 @@ class BuildValidationTest extends WP_UnitTestCase {
 
 	public function test_versioned_pwa_snapshot_exists_for_current_version(): void {
 		$version       = RSA_VERSION;
-		$snapshot      = RSA_DIR . 'docs/app/v/' . $version . '/stable/index.html';
-		$snapshot_beta = RSA_DIR . 'docs/app/v/' . $version . '/beta/index.html';
+		$snapshot      = RSA_DIR . 'docs/v/' . $version . '/stable/index.html';
+		$snapshot_beta = RSA_DIR . 'docs/v/' . $version . '/beta/index.html';
 
 		$this->assertFileExists(
 			$snapshot,
@@ -36,7 +36,7 @@ class BuildValidationTest extends WP_UnitTestCase {
 	}
 
 	public function test_versions_json_contains_current_version(): void {
-		$versions_file = RSA_DIR . 'docs/app/versions.json';
+		$versions_file = RSA_DIR . 'docs/versions.json';
 		if ( ! file_exists( $versions_file ) ) {
 			$this->markTestSkipped( 'versions.json not found.' );
 		}

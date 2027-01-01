@@ -5,7 +5,7 @@ const path = require( 'path' );
 /**
  * Playwright configuration for Rich Statistics PWA E2E tests.
  *
- * Tests run against the PWA served from docs/app/ using a static file server.
+ * Tests run against the PWA served from docs/ using a static file server.
  * API calls are intercepted and mocked — no real WordPress backend required.
  */
 module.exports = defineConfig( {
@@ -32,7 +32,7 @@ module.exports = defineConfig( {
 		},
 	],
 	webServer: {
-		command: 'npx http-server ../../docs/app -p 3000 -s --cors',
+		command: 'npx http-server ../../docs -p 3000 -s --cors',
 		url: 'http://localhost:3000',
 		reuseExistingServer: ! process.env.CI,
 		timeout: 10000,
