@@ -1,6 +1,6 @@
 {
   "version": "2.4.28",
-  "pub_date": "2027-01-01T20:53:04Z",
+  "pub_date": "2027-01-01T22:16:39Z",
   "notes": "",
   "platforms": {
     "linux-x86_64": { "url": "https://github.com/richardkentgates/rich-statistics/releases/download/v2.4.28/rich-statistics-linux-amd64.deb", "signature": "" },
