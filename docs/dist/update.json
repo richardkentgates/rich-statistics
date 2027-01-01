@@ -1,0 +1,10 @@
+{
+  "version": "2.4.27",
+  "pub_date": "2027-01-01T20:36:12Z",
+  "notes": "",
+  "platforms": {
+    "linux-x86_64": { "url": "https://github.com/richardkentgates/rich-statistics/releases/download/v2.4.27/rich-statistics-linux-amd64.deb", "signature": "" },
+    "linux-aarch64": { "url": "https://github.com/richardkentgates/rich-statistics/releases/download/v2.4.27/rich-statistics-linux-arm64.deb", "signature": "" },
+    "windows-x86_64": { "url": "https://github.com/richardkentgates/rich-statistics/releases/download/v2.4.27/rich-statistics-windows.exe", "signature": "" }
+  }
+}
