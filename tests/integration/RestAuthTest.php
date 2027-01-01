@@ -35,7 +35,6 @@ class RestAuthTest extends WP_UnitTestCase {
 		parent::setUp();
 		RSA_DB::install();
 
-
 		$this->admin_id      = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		$this->subscriber_id = self::factory()->user->create( array( 'role' => 'subscriber' ) );
 	}

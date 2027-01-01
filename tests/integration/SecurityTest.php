@@ -37,7 +37,6 @@ class SecurityTest extends WP_UnitTestCase {
 		RSA_DB::install();
 		$this->clear_plugin_tables();
 
-
 		$this->test_user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $this->test_user_id );
 

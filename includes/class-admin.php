@@ -82,7 +82,6 @@ class RSA_Admin {
 		);
 	}
 
-
 	/** Register the admin menu and submenu pages. */
 	public static function register_menus(): void {
 		add_menu_page(

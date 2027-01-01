@@ -13,7 +13,6 @@ if ( ! current_user_can( 'rsa_manage_statistics' ) ) {
 
 RSA_Admin::page_header( __( 'WooCommerce', 'rich-statistics' ) );
 
-
 $period  = sanitize_text_field( wp_unslash( $_GET['period'] ?? '30d' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only display filter
 $allowed = array( '7d', '30d', '90d', 'thismonth', 'lastmonth', 'custom' );
 if ( ! in_array( $period, $allowed, true ) ) {

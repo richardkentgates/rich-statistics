@@ -35,7 +35,6 @@ class HeatmapTest extends WP_UnitTestCase {
 		RSA_DB::install();
 		$this->clear_tables();
 
-
 		$this->admin_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $this->admin_id );
 	}
