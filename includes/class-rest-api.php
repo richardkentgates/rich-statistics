@@ -734,10 +734,10 @@ class RSA_Rest_API {
 
 		return self::ok(
 			[
-				'tool'    => $tool,
-				'period'  => $period,
-				'limit'   => $limit,
-				'data'    => $data,
+				'tool'   => $tool,
+				'period' => $period,
+				'limit'  => $limit,
+				'data'   => $data,
 			]
 		);
 	}

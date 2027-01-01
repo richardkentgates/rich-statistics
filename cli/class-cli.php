@@ -53,7 +53,8 @@ class RSA_CLI extends WP_CLI_Command {
 	 * @subcommand overview
 	 */
 	public function overview( array $args, array $assoc ): void {
-		$this->with_blog_and_cap( $assoc, function () use ( $assoc ) {
+		$this->with_blog_and_cap( $assoc,
+			function () use ( $assoc ) {
 				$period = $this->validate_period( $assoc['period'] ?? '30d' );
 
 				$data = RSA_Analytics::get_overview( $period );
@@ -98,7 +99,8 @@ class RSA_CLI extends WP_CLI_Command {
 	 * @subcommand top-pages
 	 */
 	public function top_pages( array $args, array $assoc ): void {
-		$this->with_blog_and_cap( $assoc, function () use ( $assoc ) {
+		$this->with_blog_and_cap( $assoc,
+			function () use ( $assoc ) {
 				$period = $this->validate_period( $assoc['period'] ?? '30d' );
 				$limit  = max( 1, (int) ( $assoc['limit'] ?? 10 ) );
 
@@ -139,7 +141,8 @@ class RSA_CLI extends WP_CLI_Command {
 	 * @subcommand audience
 	 */
 	public function audience( array $args, array $assoc ): void {
-		$this->with_blog_and_cap( $assoc, function () use ( $assoc ) {
+		$this->with_blog_and_cap( $assoc,
+			function () use ( $assoc ) {
 				$period = $this->validate_period( $assoc['period'] ?? '30d' );
 
 				$data = RSA_Analytics::get_audience( $period );
@@ -185,7 +188,8 @@ class RSA_CLI extends WP_CLI_Command {
 	 * @subcommand referrers
 	 */
 	public function referrers( array $args, array $assoc ): void {
-		$this->with_blog_and_cap( $assoc, function () use ( $assoc ) {
+		$this->with_blog_and_cap( $assoc,
+			function () use ( $assoc ) {
 				$period = $this->validate_period( $assoc['period'] ?? '30d' );
 				$limit  = max( 1, (int) ( $assoc['limit'] ?? 10 ) );
 
@@ -226,7 +230,8 @@ class RSA_CLI extends WP_CLI_Command {
 	 * @subcommand behavior
 	 */
 	public function behavior( array $args, array $assoc ): void {
-		$this->with_blog_and_cap( $assoc, function () use ( $assoc ) {
+		$this->with_blog_and_cap( $assoc,
+			function () use ( $assoc ) {
 				$period = $this->validate_period( $assoc['period'] ?? '30d' );
 
 				$data = RSA_Analytics::get_behavior( $period );
@@ -282,7 +287,8 @@ class RSA_CLI extends WP_CLI_Command {
 	 * @subcommand campaigns
 	 */
 	public function campaigns( array $args, array $assoc ): void {
-		$this->with_blog_and_cap( $assoc, function () use ( $assoc ) {
+		$this->with_blog_and_cap( $assoc,
+			function () use ( $assoc ) {
 				$period = $this->validate_period( $assoc['period'] ?? '30d' );
 				$limit  = max( 1, (int) ( $assoc['limit'] ?? 10 ) );
 
@@ -324,7 +330,8 @@ class RSA_CLI extends WP_CLI_Command {
 	 * @subcommand user-flow
 	 */
 	public function user_flow( array $args, array $assoc ): void {
-		$this->with_blog_and_cap( $assoc, function () use ( $assoc ) {
+		$this->with_blog_and_cap( $assoc,
+			function () use ( $assoc ) {
 				$period = $this->validate_period( $assoc['period'] ?? '30d' );
 
 				$rows = RSA_Analytics::get_user_flow( $period );
@@ -372,7 +379,8 @@ class RSA_CLI extends WP_CLI_Command {
 	 * @subcommand export
 	 */
 	public function export( array $args, array $assoc ): void {
-		$this->with_blog_and_cap( $assoc, function () use ( $assoc ) {
+		$this->with_blog_and_cap( $assoc,
+			function () use ( $assoc ) {
 				$period = $this->validate_period( $assoc['period'] ?? '90d' );
 				$format = in_array( $assoc['format'] ?? 'json', [ 'json', 'csv' ], true ) ? ( $assoc['format'] ?? 'json' ) : 'json';
 
@@ -422,7 +430,8 @@ class RSA_CLI extends WP_CLI_Command {
 	 * @subcommand purge
 	 */
 	public function purge( array $args, array $assoc ): void {
-		$this->with_blog_and_cap( $assoc, function () use ( $assoc ) {
+		$this->with_blog_and_cap( $assoc,
+			function () use ( $assoc ) {
 				$days    = isset( $assoc['older-than'] ) ? (int) $assoc['older-than'] : null;
 				$dry_run = isset( $assoc['dry-run'] );
 
@@ -463,7 +472,8 @@ class RSA_CLI extends WP_CLI_Command {
 	 * @subcommand email-test
 	 */
 	public function email_test( array $args, array $assoc ): void {
-		$this->with_blog_and_cap( $assoc, function () use ( $assoc ) {
+		$this->with_blog_and_cap( $assoc,
+			function () use ( $assoc ) {
 				$recipient = sanitize_email( $assoc['recipient'] ?? get_option( 'admin_email' ) );
 				if ( ! is_email( $recipient ) ) {
 					WP_CLI::error( __( 'Invalid email address.', 'rich-statistics' ) );
@@ -502,7 +512,8 @@ class RSA_CLI extends WP_CLI_Command {
 	 * @subcommand status
 	 */
 	public function status( array $args, array $assoc ): void {
-		$this->with_blog_and_cap( $assoc, function () use ( $assoc ) {
+		$this->with_blog_and_cap( $assoc,
+			function () use ( $assoc ) {
 				WP_CLI::line( WP_CLI::colorize( '%B' . __( 'Rich Statistics Status', 'rich-statistics' ) . '%n' ) );
 				WP_CLI::line( '' );
 
@@ -557,7 +568,8 @@ class RSA_CLI extends WP_CLI_Command {
 	 * @subcommand clicks
 	 */
 	public function clicks( array $args, array $assoc ): void {
-		$this->with_blog_and_cap( $assoc, function () use ( $assoc ) {
+		$this->with_blog_and_cap( $assoc,
+			function () use ( $assoc ) {
 				$period = $this->validate_period( $assoc['period'] ?? '30d' );
 				$limit  = max( 1, (int) ( $assoc['limit'] ?? 20 ) );
 				$page   = sanitize_text_field( $assoc['page'] ?? '' );
@@ -608,7 +620,8 @@ class RSA_CLI extends WP_CLI_Command {
 	 * @subcommand woocommerce
 	 */
 	public function woocommerce( array $args, array $assoc ): void {
-		$this->with_blog_and_cap( $assoc, function () use ( $assoc ) {
+		$this->with_blog_and_cap( $assoc,
+			function () use ( $assoc ) {
 				if ( ! class_exists( 'WooCommerce' ) ) {
 					WP_CLI::error( __( 'WooCommerce is not active on this site.', 'rich-statistics' ) );
 				}

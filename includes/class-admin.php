@@ -134,7 +134,7 @@ class RSA_Admin {
 	 * @return array Submenu pages configuration.
 	 */
 	private static function get_sub_pages(): array {
-		$pages      = [
+		$pages = [
 			'overview'  => [
 				'title' => __( 'Overview', 'rich-statistics' ),
 				'label' => __( 'Overview', 'rich-statistics' ),
