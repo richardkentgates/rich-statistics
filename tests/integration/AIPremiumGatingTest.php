@@ -2,8 +2,8 @@
 /**
  * AI Tool Endpoint Tests
  *
- * Covers free and premium tool responses, invalid tool rejection,
- * and data-shape validation for key tools.
+ * Covers tool responses, invalid tool rejection, and data-shape validation
+ * for key tools. All tools are free and open source.
  *
  * @package RichStatistics\Tests
  */
@@ -33,10 +33,6 @@ class AIPremiumGatingTest extends WP_UnitTestCase {
 	public function setUp(): void {
 		parent::setUp();
 		RSA_DB::install();
-
-		if ( ! defined( 'RSA_PREMIUM_TEST' ) ) {
-			define( 'RSA_PREMIUM_TEST', true );
-		}
 
 		$this->admin_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $this->admin_id );
@@ -84,9 +80,9 @@ class AIPremiumGatingTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Premium tools
+	 * Analytics tools
 	 */
-	public function test_campaigns_tool_returns_data_when_premium(): void {
+	public function test_campaigns_tool_returns_data(): void {
 		$request = new WP_REST_Request( 'POST', '/rsa/v1/ai/tool' );
 		$request->set_param( 'tool', 'campaigns' );
 		$request->set_param( 'params', array( 'period' => '7d' ) );
@@ -98,7 +94,7 @@ class AIPremiumGatingTest extends WP_UnitTestCase {
 		$this->assertIsArray( $data['data'] );
 	}
 
-	public function test_user_flow_tool_returns_data_when_premium(): void {
+	public function test_user_flow_tool_returns_data(): void {
 		$request = new WP_REST_Request( 'POST', '/rsa/v1/ai/tool' );
 		$request->set_param( 'tool', 'user-flow' );
 		$request->set_param( 'params', array( 'period' => '7d' ) );

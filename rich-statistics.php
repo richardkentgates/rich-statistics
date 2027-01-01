@@ -8,22 +8,18 @@
  * Requires PHP:      8.0
  * Author:            Rich Statistics
  * Author URI:        https://richardkentgates.com
- * License:           GPL-2.0-or-later
- * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
+ * License:           GPL-3.0-or-later
+ * License URI:       https://www.gnu.org/licenses/gpl-3.0.html
  * Text Domain:       rich-statistics
  * Network:           true
  *
  * @package RichStatistics
  *
- * @license GPL-2.0-or-later
+ * @license GPL-3.0-or-later
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
-}
-
-if ( function_exists( 'rs_fs' ) ) {
-	rs_fs()->set_basename( true, __FILE__ );
 }
 
 // --------------------------------------------------------------------
@@ -74,54 +70,6 @@ define( 'RSA_MIN_APP_VERSION', '2.0.0' );
 define( 'RSA_APP_URL', rsa_detect_app_url() );
 define( 'RSA_APP_ENV', rsa_detect_app_env() );
 
-/**
- * DO NOT REMOVE THIS if-guard — it prevents a fatal "Cannot redeclare
- * function rs_fs()" error when another plugin has already loaded the
- * Freemius SDK, and ensures rs_fs() is always available.
- */
-if ( ! function_exists( 'rs_fs' ) ) {
-	/**
-	 * Create a helper function for easy SDK access.
-	 */
-	function rs_fs() {
-		global $rs_fs;
-
-		if ( ! isset( $rs_fs ) ) {
-			// Activate multisite network integration.
-			if ( ! defined( 'WP_FS__PRODUCT_25954_MULTISITE' ) ) {
-				define( 'WP_FS__PRODUCT_25954_MULTISITE', true );
-			}
-
-			// Include Freemius SDK.
-			require_once __DIR__ . '/vendor/freemius/start.php';
-
-			$rs_fs = fs_dynamic_init( array(
-				'id'               => '25954',
-				'slug'             => 'rich-statistics',
-				'type'             => 'plugin',
-				'public_key'       => 'pk_ebd3048f311ce1adcbdb6246fc1e5',
-				'is_premium'       => false,
-				'has_addons'       => false,
-				'has_paid_plans'   => true,
-				'premium_suffix'   => '',
-				'is_org_compliant' => true,
-				'menu'             => array(
-					'slug'    => 'rich-statistics',
-					'support' => false,
-					'network' => true,
-					'pricing' => false,
-				),
-			) );
-		}
-
-		return $rs_fs;
-	}
-
-	// Init Freemius.
-	rs_fs();
-	do_action( 'rs_fs_loaded' );
-}
-
 // --------------------------------------------------------------------
 // Autoload core classes
 // --------------------------------------------------------------------
@@ -136,6 +84,9 @@ $rsa_classes = array(
 	'RSA_Consent_Banner',
 	'RSA_Rest_API',
 	'RSA_Pwa_Download',
+	'RSA_Click_Tracking',
+	'RSA_Heatmap',
+	'RSA_Woocommerce',
 );
 
 foreach ( $rsa_classes as $class ) {
@@ -149,53 +100,11 @@ if ( defined( 'WP_CLI' ) && WP_CLI ) {
 	WP_CLI::add_command( 'rich-stats', 'RSA_CLI' );
 }
 
-// Premium-only classes (gated by Freemius — entire block stripped from free version)
-if ( function_exists( 'rs_fs' ) && rs_fs()->is__premium_only() ) {
-	$rsa_premium = array(
-		'RSA_Click_Tracking',
-		'RSA_Heatmap',
-		'RSA_Woocommerce',
-	);
-	foreach ( $rsa_premium as $class ) {
-		$file = RSA_DIR . 'includes/class-' . strtolower( str_replace( array( 'RSA_', '_' ), array( '', '-' ), $class ) ) . '.php';
-		require_once $file;
-	}
-}
-
 // --------------------------------------------------------------------
 // Activation / Deactivation / Uninstall hooks
 // --------------------------------------------------------------------
 register_activation_hook( RSA_FILE, array( 'RSA_DB', 'activate' ) );
 register_deactivation_hook( RSA_FILE, array( 'RSA_DB', 'deactivate' ) );
-
-// Uninstall — hooked via Freemius so the uninstall event + user feedback
-// is reported to Freemius before our cleanup runs.
-rs_fs()->add_action( 'after_uninstall', 'rs_fs_uninstall_cleanup' );
-
-function rs_fs_uninstall_cleanup() {
-	wp_clear_scheduled_hook( 'rsa_daily_maintenance' );
-	wp_clear_scheduled_hook( 'rsa_send_digest' );
-	if ( is_multisite() ) {
-		$sites = get_sites(
-			array(
-				'fields' => 'ids',
-				'number' => 0,
-			)
-		);
-		foreach ( $sites as $blog_id ) {
-			try {
-				switch_to_blog( $blog_id );
-				RSA_DB::maybe_remove_data();
-			} finally {
-				restore_current_blog();
-			}
-		}
-		delete_site_option( 'rsa_default_retention_days' );
-		delete_site_option( 'rsa_network_disable_tracker' );
-	} else {
-		RSA_DB::maybe_remove_data();
-	}
-}
 
 // --------------------------------------------------------------------
 // Bootstrap
@@ -219,21 +128,11 @@ function rsa_init() {
 	// WooCommerce analytics requires the WooCommerce plugin to be active.
 	// Event ingestion happens via the REST API; no hooks are registered here.
 
-	// Boot premium
-	if ( function_exists( 'rs_fs' ) && rs_fs()->can_use_premium_code__premium_only() ) {
-		if ( class_exists( 'RSA_Click_Tracking' ) ) {
-			RSA_Click_Tracking::init();
-		}
-		if ( class_exists( 'RSA_Heatmap' ) ) {
-			RSA_Heatmap::init();
-		}
-		if ( class_exists( 'RSA_Rest_API' ) ) {
-			RSA_Rest_API::init();
-		}
-		if ( class_exists( 'RSA_Pwa_Download' ) ) {
-			RSA_Pwa_Download::init();
-		}
-	}
+	// Boot analytics extensions — all features are free and open source.
+	RSA_Click_Tracking::init();
+	RSA_Heatmap::init();
+	RSA_Rest_API::init();
+	RSA_Pwa_Download::init();
 }
 
 function rsa_version_notice() {

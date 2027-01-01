@@ -80,10 +80,7 @@ class RestApiTest extends WP_UnitTestCase {
 		$request = new WP_REST_Request( 'GET', '/rsa/v1/overview' );
 		$request->set_param( 'period', '7d' );
 		$response = static::$server->dispatch( $request );
-		$this->assertTrue(
-			in_array( $response->get_status(), array( 200, 403 ), true ),
-			'Expected 200 (real Freemius SDK) or 403 (dev stub without premium)'
-		);
+		$this->assertSame( 200, $response->get_status() );
 	}
 	/**
 	 * ----------------------------------------------------------------

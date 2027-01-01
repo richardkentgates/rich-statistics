@@ -4,7 +4,7 @@
  *
  * @package RichStatistics
  *
- * @license GPL-2.0-or-later
+ * @license GPL-3.0-or-later
  */
 
 // If uninstall not called from WordPress, then exit.
@@ -12,9 +12,9 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
 
-// Load only the DB class — avoids bootstrapping Freemius and the full plugin
+// Load only the DB class — avoids bootstrapping the full plugin
 // stack during uninstall, which can white-screen on servers with strict
-// opcache or when the Freemius SDK is missing.
+// opcache on servers with strict configurations.
 require_once plugin_dir_path( __FILE__ ) . 'includes/class-db.php';
 
 // Clear scheduled cron hooks.

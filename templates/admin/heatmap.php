@@ -3,32 +3,14 @@
  * Premium: Heatmap template.
  * Dark canvas heatmap with hotspot tooltips and click-element table — no iframe.
  *
- * @fs_premium_only
- *
  * @package RichStatistics
  *
- * @license GPL-2.0-or-later
+ * @license GPL-3.0-or-later
  */
 
 defined( 'ABSPATH' ) || exit;
 if ( ! current_user_can( 'rsa_manage_statistics' ) ) {
 	wp_die(); }
-if ( ! ( function_exists( 'rs_fs' ) && rs_fs()->can_use_premium_code__premium_only() ) ) {
-	RSA_Admin::page_header( __( 'Heatmap', 'rich-statistics' ) );
-	?>
-<div class="rsa-upsell-notice">
-<h2><?php esc_html_e( 'Heatmap is a Premium Feature', 'rich-statistics' ); ?></h2>
-<p><?php esc_html_e( 'Visualise scroll depth and engagement intensity across any page with a real-time heatmap — no external service required.', 'rich-statistics' ); ?></p>
-	<?php if ( function_exists( 'rs_fs' ) ) : ?>
-<a href="<?php echo esc_url( rs_fs()->get_upgrade_url() ); ?>" class="button button-primary button-hero">
-		<?php esc_html_e( 'Upgrade to Unlock Heatmap', 'rich-statistics' ); ?>
-</a>
-<?php endif; ?>
-</div>
-	<?php
-	RSA_Admin::page_footer();
-	return;
-}
 
 // phpcs:disable WordPress.Security.NonceVerification.Recommended -- display filter only
 $period  = sanitize_text_field( wp_unslash( $_GET['period'] ?? '30d' ) );

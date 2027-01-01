@@ -69,11 +69,8 @@ class AITest extends WP_UnitTestCase {
 			$request->set_param( 'params', array( 'period' => '30d' ) );
 			$response = rest_do_request( $request );
 			$data     = $response->get_data();
-			$this->assertContains( $response->get_status(), array( 200, 403 ), "Tool $tool should be accessible (200) or gated (403)" );
-			if ( 200 === $response->get_status() ) {
-				$this->assertFalse( $data['data']['premium'], "Tool $tool should not be marked premium" );
-				$this->assertArrayHasKey( 'data', $data['data'], "Tool $tool should return data" );
-			}
+			$this->assertSame( 200, $response->get_status(), "Tool $tool should be accessible" );
+			$this->assertArrayHasKey( 'data', $data['data'], "Tool $tool should return data" );
 		}
 	}
 	public function test_ai_tool_route_has_tool_param_defined(): void {
@@ -223,20 +220,17 @@ class AITest extends WP_UnitTestCase {
 		$this->assertSame( '[email-redacted]', $result['referrers'][0]['email'] );
 		$this->assertSame( 'google.com', $result['referrers'][0]['domain'] );
 	}
-	public function test_ai_tool_returns_premium_flag_for_premium_tools(): void {
+	public function test_ai_tool_all_tools_accessible(): void {
 		wp_set_current_user( self::$admin_id );
-		$premium_tools = array( 'campaigns', 'user-flow', 'clicks', 'heatmap', 'woocommerce' );
-		foreach ( $premium_tools as $tool ) {
+		$all_tools = array( 'campaigns', 'user-flow', 'clicks', 'heatmap', 'woocommerce' );
+		foreach ( $all_tools as $tool ) {
 			$request = new WP_REST_Request( 'POST', '/rsa/v1/ai/tool' );
 			$request->set_param( 'tool', $tool );
 			$request->set_param( 'params', array( 'period' => '30d' ) );
 			$response = rest_do_request( $request );
 			$data     = $response->get_data();
-			if ( 200 === $response->get_status() ) {
-				$this->assertTrue( $data['data']['premium'], "Tool $tool should be marked premium" );
-			} else {
-				$this->assertSame( 403, $response->get_status(), "Tool $tool should require premium auth" );
-			}
+			$this->assertSame( 200, $response->get_status(), "Tool $tool should be accessible (all features free)" );
+			$this->assertArrayHasKey( 'data', $data['data'], "Tool $tool should return data" );
 		}
 	}
 	public function test_ai_tool_no_llm_config_in_plugin(): void {

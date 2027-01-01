@@ -6,7 +6,7 @@
  *
  * @package RichStatistics
  *
- * @license GPL-2.0-or-later
+ * @license GPL-3.0-or-later
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -131,18 +131,16 @@ if ( ! empty( $referrers ) ) {
 	);
 }
 
-// Campaign insight (premium only).
-if ( function_exists( 'rs_fs' ) && rs_fs()->can_use_premium_code__premium_only() ) {
-	$campaigns = RSA_Analytics::get_campaigns( $period, 1 );
-	if ( ! empty( $campaigns ) ) {
-		$top_camp   = $campaigns[0]['campaign'] ?? $campaigns[0]['source'];
-		$insights[] = sprintf(
-			/* translators: 1: campaign name or source, 2: session count */
-			__( 'Top campaign: <strong>%1$s</strong> (%2$s sessions).', 'rich-statistics' ),
-			esc_html( $top_camp ),
-			esc_html( number_format( $campaigns[0]['sessions'] ) )
-		);
-	}
+// Campaign insight.
+$campaigns = RSA_Analytics::get_campaigns( $period, 1 );
+if ( ! empty( $campaigns ) ) {
+	$top_camp   = $campaigns[0]['campaign'] ?? $campaigns[0]['source'];
+	$insights[] = sprintf(
+		/* translators: 1: campaign name or source, 2: session count */
+		__( 'Top campaign: <strong>%1$s</strong> (%2$s sessions).', 'rich-statistics' ),
+		esc_html( $top_camp ),
+		esc_html( number_format( $campaigns[0]['sessions'] ) )
+	);
 }
 ?>
 <?php if ( $insights ) : ?>

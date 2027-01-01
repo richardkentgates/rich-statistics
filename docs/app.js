@@ -38,8 +38,6 @@
 		cache       : {},        // keyed by endpoint+period
 		connState   : 'online',  // 'online' | 'offline' | 'site-down'
 		navOpen     : false,
-		isPremium   : false,
-		upgradeUrl  : '',        // Freemius upgrade URL
 		channel     : 'stable',  // release channel from /info endpoint
 	};
 
@@ -219,9 +217,6 @@
 		if ( state.siteUrl && state.credentials ) {
 			renderSiteSwitcher();
 			showApp();
-			if ( ! state.isPremium ) {
-				markPremiumNav();
-			}
 			renderView( state.view );
 			syncUserSettings();
 		} else {
@@ -1001,11 +996,6 @@
 				if ( ! json || ! json.data ) return;
 				var info = json.data;
 
-				// Sync premium status from the server
-				if ( info.is_premium !== undefined ) {
-					state.isPremium = !! info.is_premium;
-				}
-
 				// Store release channel for version routing
 				state.channel = info.channel === 'beta' ? 'beta' : 'stable';
 
@@ -1347,25 +1337,6 @@
 		bindSiteSwitcher();
 	}
 
-		var premiumFeatures = {
-			'campaigns'  : 'Campaigns',
-			'user-flow'  : 'User Flow',
-			clicks       : 'Click Tracking',
-			heatmap      : 'Heatmap',
-			export       : 'Export',
-			woocommerce  : 'WooCommerce',
-		};
-
-	/** Mark premium nav links with a visual indicator for free users. */
-	function markPremiumNav() {
-		Object.keys( premiumFeatures ).forEach( function ( view ) {
-			var link = document.querySelector( '.rsa-nav-link[data-view="' + view + '"]' );
-			if ( link ) {
-				link.classList.add( 'rsa-nav-premium' );
-			}
-		} );
-	}
-
 		function switchView( view ) {
 			// Deactivate old view
 			var oldEl = document.getElementById( 'rsa-view-' + state.view );
@@ -1403,15 +1374,6 @@
 			'ai-chat'    : 'AI Assistant',
 			};
 			document.getElementById( 'rsa-view-title' ).textContent = titles[ view ] || view;
-
-			// Check premium gate before rendering
-			if ( ! state.isPremium && premiumFeatures[ view ] ) {
-				var container = document.getElementById( 'rsa-view-' + view );
-				if ( container ) {
-					showUpgradeOverlay( container, premiumFeatures[ view ] );
-					return;
-				}
-			}
 
 			renderView( view );
 		}
@@ -2710,7 +2672,6 @@
 	// Campaigns
 	// -----------------------------------------------------------------------
 	function renderCampaigns( container ) {
-		if ( ! state.isPremium ) { container.innerHTML = ''; return; }
 		var filters = { medium: '' };
 
 		function buildParams() {
@@ -2808,7 +2769,6 @@
 	// User Flow
 	// -----------------------------------------------------------------------
 	function renderUserFlow( container ) {
-		if ( ! state.isPremium ) { container.innerHTML = ''; return; }
 		var filters    = { entry_source: '', focus_page: '', min_sessions: 1, steps: 4 };
 		var activeView = 'explorer'; // 'explorer' | 'journey'
 
@@ -3170,17 +3130,10 @@
 	}
 
 	// -----------------------------------------------------------------------
-	// Clicks (premium)
+	// Clicks
 	// -----------------------------------------------------------------------
 	function renderClicks( container ) {
-		if ( ! state.isPremium ) { container.innerHTML = ''; return; }
 		apiGet( 'clicks', { period: state.period } ).then( function ( data ) {
-			if ( data.premium_required ) {
-				container.innerHTML = '<div class="rsa-premium-notice">' +
-					'<p>Click map data requires a Rich Statistics Premium licence.</p></div>';
-				setLoading( false );
-				return;
-			}
 			var rows = data.clicks.map( function ( c ) {
 				return '<tr>' +
 					'<td>' + esc( c.href_protocol ) + '</td>' +
@@ -3210,7 +3163,6 @@
 	// Heatmap
 	// -----------------------------------------------------------------------
 	function renderHeatmap( container ) {
-		if ( ! state.isPremium ) { container.innerHTML = ''; return; }
 		container.innerHTML =
 			'<div class="rsa-chart-card">' +
 				'<h3>Click Heatmap</h3>' +
@@ -3486,7 +3438,6 @@
 	// WooCommerce
 	// -----------------------------------------------------------------------
 	function renderWoocommerce( container ) {
-		if ( ! state.isPremium ) { container.innerHTML = ''; return; }
 		apiGet( 'woocommerce', { period: state.period } ).then( function ( data ) {
 			if ( ! data.woocommerce_active ) {
 				container.innerHTML = '<div class="rsa-chart-card"><p class="rsa-field-hint" style="text-align:center">WooCommerce is not active on this site.</p></div>';
@@ -3965,7 +3916,6 @@
 
 
 	function renderExport( container ) {
-		if ( ! state.isPremium ) { container.innerHTML = ''; return; }
 		var periodLabels = {
 			'7d'       : 'Last 7 days',
 			'30d'      : 'Last 30 days',
@@ -4216,22 +4166,6 @@
 					'</div>';
 			} ).join( '' ) +
 			'</div>';
-	}
-
-	// -----------------------------------------------------------------------
-	// Premium feature lock
-	function showUpgradeOverlay( container, featureName ) {
-		container.innerHTML =
-			'<div class="rsa-premium-notice" style="text-align:center;padding:60px 20px;">' +
-				'<div style="font-size:48px;margin-bottom:16px;">🔒</div>' +
-				'<h3 style="margin-bottom:8px;">' + esc( featureName ) + ' is Premium</h3>' +
-				'<p style="color:#666;margin-bottom:24px;">Unlock this feature with a premium licence.</p>' +
-				( state.upgradeUrl
-					? '<a href="' + esc( state.upgradeUrl ) + '" class="button button-primary button-hero" target="_blank">Upgrade Now</a>'
-					: '<p style="color:#999;font-size:12px;">Contact the site administrator to upgrade.</p>'
-				) +
-			'</div>';
-		setLoading( false );
 	}
 
 	// Formatters

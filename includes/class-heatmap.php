@@ -1,12 +1,11 @@
 <?php
 /**
- * [PREMIUM] Heatmap — admin asset enqueuing for the heatmap page.
+ * Heatmap — admin asset enqueuing for the heatmap page.
  * The canvas overlay renderer is in assets/js/heatmap-overlay.js.
  *
  * @package RichStatistics
- * @fs_premium_only
  *
- * @license GPL-2.0-or-later
+ * @license GPL-3.0-or-later
  */
 
 defined( 'ABSPATH' ) || exit;

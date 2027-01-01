@@ -10,7 +10,7 @@
  *
  * @package RichStatistics
  *
- * @license GPL-2.0-or-later
+ * @license GPL-3.0-or-later
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -25,7 +25,7 @@ class RSA_Privacy_Disclosure {
 	public static function shortcode(): string {
 		ob_start();
 		$site_name  = get_bloginfo( 'name' );
-		$is_premium = function_exists( 'rs_fs' ) && rs_fs()->can_use_premium_code__premium_only();
+		$is_premium = true;
 
 		/* translators: %s: Site name */
 		$title = sprintf( __( 'Analytics Data Collected by %s', 'rich-statistics' ), $site_name );

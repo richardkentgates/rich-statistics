@@ -44,10 +44,6 @@ class TemplateRenderTest extends WP_UnitTestCase {
 		RSA_DB::install();
 		$this->clear_plugin_tables();
 
-		if ( ! defined( 'RSA_PREMIUM_TEST' ) ) {
-			define( 'RSA_PREMIUM_TEST', true );
-		}
-
 		$this->admin_id  = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		$this->editor_id = self::factory()->user->create( array( 'role' => 'editor' ) );
 		wp_set_current_user( $this->admin_id );
@@ -147,23 +143,10 @@ class TemplateRenderTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Premium gating
+	 * All feature templates render for administrators (no licence gating —
+	 * every feature is free and open source).
 	 */
-	public function test_campaigns_template_requires_premium(): void {
-		if ( defined( 'RSA_PREMIUM_TEST' ) && RSA_PREMIUM_TEST ) {
-			// Temporarily disable premium.
-			// The Freemius stub reads RSA_PREMIUM_TEST at runtime.
-			// We simulate free by defining a constant that the stub checks.
-			// But the constant is already defined — we can't redefine it.
-			// Instead, we rely on the fact that the stub returns false by default.
-			// Since we defined RSA_PREMIUM_TEST=true in setUp, we need to test
-			// the opposite scenario. Skip if premium is forced.
-			$this->markTestSkipped( 'Cannot test free scenario when RSA_PREMIUM_TEST is true at load time.' );
-		}
-	}
-
-	public function test_premium_templates_die_without_premium(): void {
-		// When RSA_PREMIUM_TEST is true, premium templates should render.
+	public function test_all_feature_templates_render_for_admin(): void {
 		$_GET['period'] = '7d';
 		$html           = $this->capture_template( array( 'RSA_Admin', 'page_campaigns' ) );
 		$this->assertStringContainsString( 'rsa-wrap', $html );

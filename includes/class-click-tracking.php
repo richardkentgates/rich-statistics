@@ -1,11 +1,10 @@
 <?php // phpcs:ignoreFile -- reads raw POST/php://input for click event ingest (nonce-verified on line 15)
 /**
- * [PREMIUM] Click tracking — server-side ingest handler.
+ * Click tracking — server-side ingest handler.
  *
  * @package RichStatistics
- * @fs_premium_only
  *
- * @license GPL-2.0-or-later
+ * @license GPL-3.0-or-later
  */
 defined( 'ABSPATH' ) || exit;
 
@@ -17,9 +16,6 @@ class RSA_Click_Tracking {
 	}
 
 	public static function handle_click(): void {
-		if ( ! function_exists( 'rs_fs' ) || ! rs_fs()->can_use_premium_code__premium_only() ) {
-			wp_send_json_error( 'premium_required', 403 );
-		}
 		if ( ! check_ajax_referer( 'rsa_track', 'nonce', false ) ) {
 			wp_send_json_error( 'invalid_nonce', 403 );
 		}
