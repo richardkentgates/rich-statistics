@@ -367,10 +367,10 @@ The APT repository provides automatic updates via your normal system package man
 ```bash
 # Add the GPG key
 curl -fsSL https://apt.richardkentgates.com/rich-statistics/public.gpg \
-    | sudo gpg --dearmor -o /usr/share/keyrings/rich-statistics.gpg
+    | sudo gpg --dearmor -o /usr/share/keyrings/gcm-archive-keyring.gpg
 
 # Add the repository
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/rich-statistics.gpg] \
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gcm-archive-keyring.gpg] \
     https://apt.richardkentgates.com/rich-statistics stable main" \
     | sudo tee /etc/apt/sources.list.d/rich-statistics.list
 
