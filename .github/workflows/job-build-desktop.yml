@@ -1,27 +1,15 @@
 # =============================================================================
-# Reusable: Build desktop binaries (Linux amd64 + arm64 + Windows) and push
-# Used by: build-develop.yml, build-test.yml, build-release.yml
+# Reusable: Build desktop binaries (Linux amd64 + arm64 + Windows) and upload
+# them as workflow artifacts. Distribution: GitHub Releases (attached by
+# build-release.yml). The former server SSH pushes (app/dev/test.richstatistics.com)
+# were retired 2027-01-01 — the sites moved to GitHub Pages and releases.
+# Used by: build-release.yml
 # =============================================================================
 name: Build Desktop
 
 on:
   workflow_call:
     inputs:
-      target-path:
-        required: true
-        type: string
-      server-host:
-        required: true
-        type: string
-      updater-url:
-        required: true
-        type: string
-      apt-script:
-        required: true
-        type: string
-      update-json-script:
-        required: true
-        type: string
       artifact-prefix:
         required: true
         type: string
@@ -37,18 +25,8 @@ on:
         required: false
         type: string
         default: ''
-      server-ip:
-        required: false
-        type: string
-        default: '104.197.231.120'
-      server-user:
-        required: false
-        type: string
-        default: 'richardkentgates'
 
     secrets:
-      APP_SERVER_SSH_KEY:
-        required: true
       TAURI_SIGNING_PRIVATE_KEY:
         required: true
       TAURI_KEY_PASSWORD:
@@ -88,11 +66,11 @@ jobs:
 
           # Create both stable and beta PWA versioned snapshots.
           for CHANNEL in stable beta; do
-            APP_VERSIONED="docs/app/v/${VERSION}/${CHANNEL}"
+            APP_VERSIONED="docs/v/${VERSION}/${CHANNEL}"
             if [ ! -d "$APP_VERSIONED" ]; then
               mkdir -p "$APP_VERSIONED"
               for f in index.html app.js app.css config.js sw.js manifest.json chart.min.js; do
-                [ -f "docs/app/${f}" ] && cp "docs/app/${f}" "$APP_VERSIONED/${f}"
+                [ -f "docs/${f}" ] && cp "docs/${f}" "$APP_VERSIONED/${f}"
               done
             fi
           done
@@ -152,6 +130,26 @@ jobs:
           TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
           TAURI_CONFIG: ${{ steps.tauri-config.outputs.config }}
 
+      - name: Rename binaries to stable distribution names
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Stable names are what the PWA download links and update.json use.
+          if [ "${{ matrix.platform }}" = "windows" ]; then
+            EXE=$(ls src-tauri/target/release/bundle/nsis/*.exe | head -1)
+            mv "$EXE" "src-tauri/target/release/bundle/nsis/rich-statistics-windows${{ inputs.product-suffix }}.exe"
+            SIG=$(ls src-tauri/target/release/bundle/nsis/*.exe.sig 2>/dev/null | head -1 || true)
+            [ -n "$SIG" ] && mv "$SIG" "src-tauri/target/release/bundle/nsis/rich-statistics-windows${{ inputs.product-suffix }}.exe.sig"
+          else
+            ARCH=${{ matrix.platform }}
+            ARCH=${ARCH#linux-}
+            DEB=$(ls src-tauri/target/release/bundle/deb/*.deb | head -1)
+            mv "$DEB" "src-tauri/target/release/bundle/deb/rich-statistics-linux-${ARCH}.deb"
+            SIG=$(ls src-tauri/target/release/bundle/deb/*.deb.sig 2>/dev/null | head -1 || true)
+            [ -n "$SIG" ] && mv "$SIG" "src-tauri/target/release/bundle/deb/rich-statistics-linux-${ARCH}.deb.sig"
+          fi
+          ls -la src-tauri/target/release/bundle/deb/ src-tauri/target/release/bundle/nsis/ 2>/dev/null || true
+
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -163,195 +161,3 @@ jobs:
             src-tauri/target/release/bundle/nsis/*.exe.sig
           retention-days: 1
 
-      - name: Load SSH key
-        uses: webfactory/ssh-agent@dc588b651fe13675774614f8e6a936a468676387
-        with:
-          ssh-private-key: ${{ secrets.APP_SERVER_SSH_KEY }}
-
-      - name: Add SSH known hosts
-        shell: bash
-        run: |
-          mkdir -p ~/.ssh
-          # Scan ED25519 host key (deterministic single key)
-          ssh-keyscan -t ed25519 -H ${{ inputs.server-ip }} > /tmp/ssh-host-keys
-          # Verify fingerprint against expected value
-          if [ -n "${{ vars.EXPECTED_HOST_FINGERPRINT }}" ]; then
-            ACTUAL=$(ssh-keygen -lf /tmp/ssh-host-keys | awk '{print $2}')
-            if [ "$ACTUAL" != "${{ vars.EXPECTED_HOST_FINGERPRINT }}" ]; then
-              echo "ERROR: Host key fingerprint mismatch!"
-              echo "Expected: ${{ vars.EXPECTED_HOST_FINGERPRINT }}"
-              echo "Actual:   $ACTUAL"
-              exit 1
-            fi
-            echo "Host key fingerprint verified."
-          fi
-          cat /tmp/ssh-host-keys >> ~/.ssh/known_hosts
-          rm -f /tmp/ssh-host-keys
-
-      - name: Deploy server scripts
-        if: matrix.platform == 'linux-amd64'
-        shell: bash
-        run: |
-          SSH="ssh -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=15"
-          SCP="scp -o BatchMode=yes -o ConnectTimeout=30"
-          SERVER="${{ inputs.server-user }}@${{ inputs.server-ip }}"
-
-          max_retries=3
-          retry=0
-          while [ $retry -lt $max_retries ]; do
-            echo "Deploying server scripts (attempt $((retry + 1))/$max_retries)..."
-            if $SCP "bin/gen-update-json.py" "${SERVER}:/tmp/gen-update-json.py" && \
-               $SCP "bin/server-gen-update-json.sh" "${SERVER}:/tmp/rsa-gen-update-json" && \
-               $SCP "bin/server-gen-update-json-dev.sh" "${SERVER}:/tmp/rsa-gen-update-json-dev" && \
-               $SCP "bin/server-gen-update-json-test.sh" "${SERVER}:/tmp/rsa-gen-update-json-test" && \
-               $SCP "bin/server-apt-repo-update.sh" "${SERVER}:/tmp/rsa-apt-repo-update" && \
-               $SSH "$SERVER" "ls -la /tmp/rsa-gen-update-json /tmp/rsa-gen-update-json-dev /tmp/rsa-gen-update-json-test /tmp/gen-update-json.py /tmp/rsa-apt-repo-update && sudo cp /tmp/rsa-gen-update-json /usr/local/bin/ && sudo cp /tmp/rsa-gen-update-json-dev /usr/local/bin/ && sudo cp /tmp/rsa-gen-update-json-test /usr/local/bin/ && sudo cp /tmp/gen-update-json.py /usr/local/bin/ && sudo cp /tmp/rsa-apt-repo-update /usr/local/bin/ && sudo chmod +x /usr/local/bin/rsa-gen-update-json /usr/local/bin/rsa-gen-update-json-dev /usr/local/bin/rsa-gen-update-json-test /usr/local/bin/gen-update-json.py /usr/local/bin/rsa-apt-repo-update && sudo rm /tmp/gen-update-json.py /tmp/rsa-gen-update-json /tmp/rsa-gen-update-json-dev /tmp/rsa-gen-update-json-test /tmp/rsa-apt-repo-update"; then
-              echo "Server scripts deployed."
-              break
-            fi
-            retry=$((retry + 1))
-            if [ $retry -lt $max_retries ]; then
-              echo "Transfer failed, retrying in 10s..."
-              sleep 10
-            else
-              echo "ERROR: Failed to deploy server scripts after $max_retries attempts."
-              exit 1
-            fi
-          done
-
-      - name: Push binaries
-        shell: bash
-        env:
-          PLATFORM: ${{ matrix.platform }}
-        run: |
-          SSH="ssh -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=15"
-          SCP="scp -o BatchMode=yes -o ConnectTimeout=30"
-          SERVER="${{ inputs.server-user }}@${{ inputs.server-ip }}"
-          max_retries=3
-          retry=0
-
-          # Create target directory with retry
-          while [ $retry -lt $max_retries ]; do
-            if $SSH "$SERVER" "mkdir -p ${{ inputs.target-path }}"; then
-              break
-            fi
-            retry=$((retry + 1))
-            [ $retry -lt $max_retries ] && sleep 10 || { echo "ERROR: Failed to create target dir"; exit 1; }
-          done
-
-          echo "Platform: ${PLATFORM}"
-          echo "Target: ${{ inputs.target-path }}"
-
-          if [ "${PLATFORM}" = "windows" ]; then
-            echo "Contents of nsis dir:"
-            ls -la src-tauri/target/release/bundle/nsis/ || echo "(no nsis dir)"
-            EXE=$(ls src-tauri/target/release/bundle/nsis/*.exe 2>/dev/null | head -1)
-            SIG=$(ls src-tauri/target/release/bundle/nsis/*.exe.sig 2>/dev/null | head -1 || true)
-            DEST="rich-statistics-windows${{ inputs.product-suffix }}"
-            echo "EXE=${EXE} SIG=${SIG} DEST=${DEST}"
-            if [ -n "${EXE}" ]; then
-              retry=0
-              while [ $retry -lt $max_retries ]; do
-                if $SCP "${EXE}" "${SERVER}:${{ inputs.target-path }}/${DEST}.exe"; then break; fi
-                retry=$((retry + 1))
-                [ $retry -lt $max_retries ] && sleep 10 || { echo "ERROR: Failed to upload .exe"; exit 1; }
-              done
-            else
-              echo "ERROR: no .exe file found"
-              exit 1
-            fi
-            if [ -n "${SIG}" ]; then
-              retry=0
-              while [ $retry -lt $max_retries ]; do
-                if $SCP "${SIG}" "${SERVER}:${{ inputs.target-path }}/${DEST}.exe.sig"; then break; fi
-                retry=$((retry + 1))
-                [ $retry -lt $max_retries ] && sleep 10 || echo "WARNING: Failed to upload .sig"
-              done
-            else
-              echo "WARNING: no .exe.sig file found — update.json will have empty signature"
-            fi
-          else
-            echo "Contents of deb dir:"
-            ls -la src-tauri/target/release/bundle/deb/ || echo "(no deb dir)"
-            ARCH=${PLATFORM#linux-}
-            DEB=$(ls src-tauri/target/release/bundle/deb/rich-statistics_*.deb 2>/dev/null | head -1 || ls src-tauri/target/release/bundle/deb/*.deb | head -1)
-            SIG=$(ls src-tauri/target/release/bundle/deb/*.deb.sig 2>/dev/null | head -1 || true)
-            DEST="rich-statistics-linux-${ARCH}"
-            echo "DEB=${DEB} SIG=${SIG} DEST=${DEST}"
-            if [ -n "${DEB}" ]; then
-              retry=0
-              while [ $retry -lt $max_retries ]; do
-                if $SCP "${DEB}" "${SERVER}:${{ inputs.target-path }}/${DEST}.deb"; then break; fi
-                retry=$((retry + 1))
-                [ $retry -lt $max_retries ] && sleep 10 || { echo "ERROR: Failed to upload .deb"; exit 1; }
-              done
-            else
-              echo "ERROR: no .deb file found"
-              exit 1
-            fi
-            if [ -n "${SIG}" ]; then
-              retry=0
-              while [ $retry -lt $max_retries ]; do
-                if $SCP "${SIG}" "${SERVER}:${{ inputs.target-path }}/${DEST}.deb.sig"; then break; fi
-                retry=$((retry + 1))
-                [ $retry -lt $max_retries ] && sleep 10 || echo "WARNING: Failed to upload .sig"
-              done
-            else
-              echo "WARNING: no .deb.sig file found — update.json will have empty signature"
-            fi
-          fi
-
-      - name: Update APT repository (Linux amd64 only)
-        # Only update the APT repo once from the amd64 job to avoid race
-        # conditions when both Linux builds finish around the same time.
-        if: matrix.platform == 'linux-amd64'
-        env:
-          PLATFORM: ${{ matrix.platform }}
-        run: |
-          ARCH=${PLATFORM#linux-}
-          VERSION=$(grep '^version' src-tauri/Cargo.toml | head -1 | sed 's/.*"\(.*\)"/\1/')
-          SERVER="${{ inputs.server-user }}@${{ inputs.server-ip }}"
-          for i in 1 2 3; do
-            if ssh -o BatchMode=yes -o ConnectTimeout=30 "$SERVER" \
-              "sudo /usr/local/bin/${{ inputs.apt-script }} ${ARCH} ${VERSION}"; then
-              break
-            fi
-            [ "$i" -lt 3 ] && sleep 10 || { echo "ERROR: APT update failed after 3 attempts"; exit 1; }
-          done
-
-  finalize:
-    name: Finalize desktop build
-    runs-on: ubuntu-latest
-    needs: build-desktop
-    steps:
-      - name: Setup SSH
-        uses: webfactory/ssh-agent@dc588b651fe13675774614f8e6a936a468676387
-        with:
-          ssh-private-key: ${{ secrets.APP_SERVER_SSH_KEY }}
-
-      - name: Add SSH known hosts
-        run: |
-          mkdir -p ~/.ssh
-          ssh-keyscan -t ed25519 -H ${{ inputs.server-ip }} >> ~/.ssh/known_hosts 2>/dev/null || true
-
-      - name: Checkout (for version)
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-
-      - name: Regenerate update.json
-        shell: bash
-        run: |
-          VERSION=$(grep '^version' src-tauri/Cargo.toml | head -1 | sed 's/.*"\(.*\)"/\1/')
-          SERVER="${{ inputs.server-user }}@${{ inputs.server-ip }}"
-          for i in 1 2 3; do
-            if ssh -o BatchMode=yes -o ConnectTimeout=30 "$SERVER" \
-              "sudo /usr/local/bin/${{ inputs.update-json-script }} ${VERSION} ${{ inputs.server-host }} ${{ inputs.target-path }}"; then
-              break
-            fi
-            [ "$i" -lt 3 ] && sleep 10 || { echo "ERROR: update.json regeneration failed after 3 attempts"; exit 1; }
-          done
-
-          # Update versions.json.
-          python3 -c "import json,pathlib; p=pathlib.Path('docs/app/versions.json'); v=json.loads(p.read_text()); v=sorted(set(v+['${VERSION}']),key=lambda x:list(map(int,x.split('.')))); p.write_text(json.dumps(v))"
-          # Update versions-beta.json.
-          python3 -c "import json,pathlib; p=pathlib.Path('docs/app/versions-beta.json'); v=json.loads(p.read_text() if p.exists() else '[]'); v=sorted(set(v+['${VERSION}']),key=lambda x:list(map(int,x.split('.')))); p.write_text(json.dumps(v))"
-          echo "PWA snapshots (stable + beta) v${VERSION} created for desktop build."

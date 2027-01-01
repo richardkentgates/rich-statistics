@@ -3557,8 +3557,8 @@
 					'<p class="rsa-install-subtitle">Install via APT (recommended)</p>' +
 					'<pre class="rsa-install-code">curl -fsSL https://app.richstatistics.com/apt/public.gpg \\\n    | sudo gpg --batch --yes --dearmor -o /usr/share/keyrings/rich-statistics.gpg\n\necho "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/rich-statistics.gpg] \\\n    https://app.richstatistics.com/apt stable main" \\\n    | sudo tee /etc/apt/sources.list.d/rich-statistics.list\n\nsudo apt update &amp;&amp; sudo apt install rich-statistics</pre>' +
 					'<p class="rsa-install-subtitle">Or download .deb directly</p>' +
-					'<a class="rsa-linux-arch-link rsa-install-deb-link" href="https://app.richstatistics.com/dist/rich-statistics-linux-amd64.deb">x86-64</a>' +
-					'<a class="rsa-linux-arch-link rsa-install-deb-link" href="https://app.richstatistics.com/dist/rich-statistics-linux-arm64.deb">ARM64</a>' +
+					'<a class="rsa-linux-arch-link rsa-install-deb-link" href="https://github.com/richardkentgates/rich-statistics/releases/latest/download/rich-statistics-linux-amd64.deb">x86-64</a>' +
+					'<a class="rsa-linux-arch-link rsa-install-deb-link" href="https://github.com/richardkentgates/rich-statistics/releases/latest/download/rich-statistics-linux-arm64.deb">ARM64</a>' +
 				'</div>' +
 			'</div>' +
 
@@ -3566,7 +3566,7 @@
 				'<div class="rsa-card-header"><strong>Windows</strong></div>' +
 				'<div style="padding:16px;">' +
 					'<p class="rsa-install-subtitle">Download installer (.exe)</p>' +
-					'<p style="margin-bottom:8px"><a class="rsa-install-deb-link" href="https://app.richstatistics.com/dist/rich-statistics-windows.exe" style="display:inline-block;padding:8px 16px;background:#4a90b8;color:#fff;border-radius:6px;text-decoration:none;font-size:14px">Download Windows .exe</a></p>' +
+					'<p style="margin-bottom:8px"><a class="rsa-install-deb-link" href="https://github.com/richardkentgates/rich-statistics/releases/latest/download/rich-statistics-windows.exe" style="display:inline-block;padding:8px 16px;background:#4a90b8;color:#fff;border-radius:6px;text-decoration:none;font-size:14px">Download Windows .exe</a></p>' +
 				'</div>' +
 			'</div>' +
 
