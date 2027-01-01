@@ -49,10 +49,21 @@ html, body {
    ========================================================================= */
 .rsa-login-screen {
 	display: flex;
+	flex-direction: column;
 	align-items: center;
 	justify-content: center;
 	padding: 24px 16px;
+	gap: 24px;
 	background: linear-gradient(135deg, var(--rsa-accent) 0%, var(--rsa-accent-dark) 100%);
+}
+
+.rsa-login-wrapper {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 24px;
+	width: 100%;
+	max-width: 520px;
 }
 
 .rsa-login-card {
@@ -83,6 +94,195 @@ html, body {
 	color: var(--rsa-muted);
 	margin-bottom: 28px;
 	font-size: 13px;
+}
+
+/* Install card — shown below login card on welcome screen */
+.rsa-welcome-install {
+	width: 100%;
+	background: var(--rsa-surface);
+	border-radius: 12px;
+	padding: 24px 20px;
+	box-shadow: 0 8px 30px rgba(0,0,0,.15);
+}
+
+.rsa-welcome-install-title {
+	text-align: center;
+	font-size: 16px;
+	font-weight: 700;
+	color: var(--rsa-text);
+	margin: 0 0 4px;
+}
+
+.rsa-welcome-install-subtitle {
+	text-align: center;
+	color: var(--rsa-muted);
+	margin: 0 0 20px;
+	font-size: 12px;
+}
+
+.rsa-install-section {
+	margin-bottom: 16px;
+}
+
+.rsa-install-section:last-of-type {
+	margin-bottom: 12px;
+}
+
+.rsa-install-section h3 {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--rsa-text);
+	margin: 0 0 6px;
+}
+
+.rsa-install-code {
+	background: var(--rsa-bg);
+	border: 1px solid var(--rsa-border);
+	border-radius: 6px;
+	padding: 10px 12px;
+	font-size: 11px;
+	line-height: 1.5;
+	overflow-x: auto;
+	margin: 0;
+	font-family: ui-monospace, SFMono-Regular, monospace;
+	color: var(--rsa-text);
+}
+
+.rsa-install-code code {
+	font-family: inherit;
+}
+
+.rsa-install-links {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.rsa-install-link {
+	display: inline-block;
+	padding: 6px 12px;
+	border: 1px solid var(--rsa-border);
+	border-radius: 4px;
+	text-decoration: none;
+	font-size: 12px;
+	color: var(--rsa-accent);
+	transition: background .15s;
+}
+
+.rsa-install-link:hover {
+	background: var(--rsa-bg);
+}
+
+.rsa-install-note {
+	text-align: center;
+	font-size: 11px;
+	color: var(--rsa-muted);
+	margin: 12px 0 0;
+}
+
+/* Install platform cards (welcome screen) */
+.rsa-install-platforms {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.rsa-install-platform {
+	background: var(--rsa-bg);
+	border: 1px solid var(--rsa-border);
+	border-radius: 8px;
+	padding: 14px 16px;
+	min-width: 0;
+}
+
+.rsa-install-platform-header {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin-bottom: 10px;
+}
+
+.rsa-install-platform-icon {
+	font-size: 20px;
+	line-height: 1;
+	flex-shrink: 0;
+}
+
+.rsa-install-platform-header h3 {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--rsa-text);
+	margin: 0;
+}
+
+.rsa-install-badge {
+	display: inline-block;
+	padding: 1px 7px;
+	background: var(--rsa-accent);
+	color: #fff;
+	border-radius: 4px;
+	font-size: 10px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: .04em;
+	vertical-align: middle;
+}
+
+.rsa-install-code {
+	background: var(--rsa-surface);
+	border: 1px solid var(--rsa-border);
+	border-radius: 6px;
+	padding: 10px 12px;
+	font-size: 11px;
+	line-height: 1.6;
+	overflow-x: auto;
+	max-width: 100%;
+	margin: 0;
+	font-family: ui-monospace, SFMono-Regular, monospace;
+	color: var(--rsa-text);
+	white-space: pre;
+}
+
+.rsa-install-code code {
+	font-family: inherit;
+}
+
+.rsa-install-links {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.rsa-install-dl-btn {
+	display: block;
+	width: 100%;
+	text-align: center;
+	padding: 10px 16px;
+	background: var(--rsa-accent);
+	color: #fff;
+	border-radius: 6px;
+	text-decoration: none;
+	font-size: 13px;
+	font-weight: 600;
+	transition: background .15s;
+}
+
+.rsa-install-dl-btn:hover {
+	background: var(--rsa-accent-dark, #245a73);
+}
+
+.rsa-install-dl-btn--small {
+	display: inline-block;
+	width: auto;
+	padding: 8px 16px;
+	font-size: 12px;
+	background: var(--rsa-surface);
+	color: var(--rsa-accent);
+	border: 1px solid var(--rsa-border);
+}
+
+.rsa-install-dl-btn--small:hover {
+	background: var(--rsa-bg);
 }
 
 /* =========================================================================
@@ -923,39 +1123,6 @@ html, body {
 .rsa-site-menu-add:hover { background: var(--rsa-bg); }
 
 /* =========================================================================
-   Import hint (login screen)
-   ========================================================================= */
-.rsa-import-hint {
-	margin-top: 16px;
-	text-align: center;
-	font-size: 13px;
-	color: var(--rsa-muted);
-}
-
-.rsa-import-label {
-	color: var(--rsa-accent);
-	cursor: pointer;
-	text-decoration: underline;
-}
-
-.rsa-import-block {
-	display: block;
-	text-align: center;
-	padding: 12px;
-	border: 2px dashed var(--rsa-border);
-	border-radius: var(--rsa-radius);
-	color: var(--rsa-accent);
-	cursor: pointer;
-	margin-bottom: 16px;
-	font-size: 14px;
-	transition: border-color .15s, background .15s;
-}
-.rsa-import-block:hover {
-	border-color: var(--rsa-accent);
-	background: rgba(99,102,241,.04);
-}
-
-/* =========================================================================
    Add-Site overlay
    ========================================================================= */
 .rsa-overlay {
@@ -1412,3 +1579,91 @@ color: var(--rsa-muted);
 	opacity: 0.7;
 }
 #rsa-desktop-update-dismiss:hover { opacity: 1; }
+
+/* =========================================================================
+   Compatibility banner (app/plugin version or environment mismatch)
+   ========================================================================= */
+#rsa-compat-banner {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	background: #7c3a00;
+	border-bottom: 1px solid #a84d00;
+	color: #fde8c8;
+	font-size: 13px;
+	padding: 9px 16px;
+	position: sticky;
+	top: 0;
+	z-index: 999;
+	flex-wrap: wrap;
+}
+.rsa-compat-icon {
+	font-size: 16px;
+	flex-shrink: 0;
+}
+#rsa-compat-banner span {
+	flex: 1;
+	min-width: 0;
+}
+#rsa-compat-dismiss {
+	background: none;
+	border: none;
+	color: #fde8c8;
+	font-size: 18px;
+	cursor: pointer;
+	padding: 0 4px;
+	line-height: 1;
+	flex-shrink: 0;
+	opacity: 0.7;
+}
+#rsa-compat-dismiss:hover { opacity: 1; }
+
+/* Site-menu compatibility warning */
+.rsa-site-compat-warn {
+	color: #f59e0b;
+	font-size: 13px;
+	margin-left: 4px;
+	flex-shrink: 0;
+}
+
+/* =========================================================================
+   AI Chat enhancements
+   ========================================================================= */
+.rsa-ai-chip {
+	padding: 5px 12px;
+	border: 1px solid #e2e8f0;
+	border-radius: 16px;
+	background: #fff;
+	cursor: pointer;
+	font-size: 12px;
+	color: #4a5568;
+	transition: all 0.15s ease;
+	white-space: nowrap;
+}
+.rsa-ai-chip:hover {
+	background: #f1f5f9;
+	border-color: #cbd5e1;
+	color: #1e293b;
+}
+.rsa-ai-chip:active {
+	transform: scale(0.97);
+}
+
+@keyframes rsaPulse {
+	0%, 100% { opacity: 1; transform: scale(1); }
+	50% { opacity: 0.4; transform: scale(0.8); }
+}
+
+#rsa-ai-messages::-webkit-scrollbar {
+	width: 6px;
+}
+#rsa-ai-messages::-webkit-scrollbar-track {
+	background: transparent;
+}
+#rsa-ai-messages::-webkit-scrollbar-thumb {
+	background: #cbd5e1;
+	border-radius: 3px;
+}
+#rsa-ai-messages::-webkit-scrollbar-thumb:hover {
+	background: #94a3b8;
+}

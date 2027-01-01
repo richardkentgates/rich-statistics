@@ -38,27 +38,185 @@
 		cache       : {},        // keyed by endpoint+period
 		connState   : 'online',  // 'online' | 'offline' | 'site-down'
 		navOpen     : false,
-		refreshTimer: null,      // setInterval id for auto-refresh
-		aiProvider  : null,      // { apiKey, endpoint, model, voiceInput, voiceOutput, voiceLang, voiceSpeed, autoSpeak } or null
-		_otpVerified: null,      // { siteUrl, username, siteLabel } after step 1
-		isPremium   : false,     // from RSA_CONFIG.isPremium
+		isPremium   : false,
 		upgradeUrl  : '',        // Freemius upgrade URL
+		channel     : 'stable',  // release channel from /info endpoint
 	};
+
+	// -----------------------------------------------------------------------
+	// Encryption helpers (Web Crypto API)
+	// -----------------------------------------------------------------------
+	var _cryptoKey = null; // memory-only passphrase container
+
+	function _abToB64( buffer ) {
+		var bytes = new Uint8Array( buffer );
+		var binary = '';
+		for ( var i = 0; i < bytes.byteLength; i++ ) {
+			binary += String.fromCharCode( bytes[i] );
+		}
+		return btoa( binary );
+	}
+
+	function _b64ToAb( base64 ) {
+		var binary = atob( base64 );
+		var bytes = new Uint8Array( binary.length );
+		for ( var i = 0; i < binary.length; i++ ) {
+			bytes[i] = binary.charCodeAt( i );
+		}
+		return bytes;
+	}
+
+	async function _deriveKey( passphrase, salt ) {
+		var enc = new TextEncoder();
+		var keyMaterial = await crypto.subtle.importKey(
+			'raw',
+			enc.encode( passphrase ),
+			{ name: 'PBKDF2' },
+			false,
+			[ 'deriveKey' ]
+		);
+		return crypto.subtle.deriveKey(
+			{ name: 'PBKDF2', salt: salt, iterations: 100000, hash: 'SHA-256' },
+			keyMaterial,
+			{ name: 'AES-GCM', length: 256 },
+			false,
+			[ 'encrypt', 'decrypt' ]
+		);
+	}
+
+	async function _encryptString( plaintext, passphrase ) {
+		var enc = new TextEncoder();
+		var salt = crypto.getRandomValues( new Uint8Array( 16 ) );
+		var iv   = crypto.getRandomValues( new Uint8Array( 12 ) );
+		var key  = await _deriveKey( passphrase, salt );
+		var ciphertext = await crypto.subtle.encrypt(
+			{ name: 'AES-GCM', iv: iv },
+			key,
+			enc.encode( plaintext )
+		);
+		var combined = new Uint8Array( salt.length + iv.length + ciphertext.byteLength );
+		combined.set( salt, 0 );
+		combined.set( iv, salt.length );
+		combined.set( new Uint8Array( ciphertext ), salt.length + iv.length );
+		return _abToB64( combined );
+	}
+
+	async function _decryptString( encryptedBase64, passphrase ) {
+		var combined = _b64ToAb( encryptedBase64 );
+		var salt = combined.slice( 0, 16 );
+		var iv   = combined.slice( 16, 28 );
+		var ciphertext = combined.slice( 28 );
+		var key = await _deriveKey( passphrase, salt );
+		var decrypted = await crypto.subtle.decrypt(
+			{ name: 'AES-GCM', iv: iv },
+			key,
+			ciphertext
+		);
+		return new TextDecoder().decode( decrypted );
+	}
+
+	function _isEncrypted( data ) {
+		if ( ! data || typeof data !== 'string' ) return false;
+		var first = data.trim()[0];
+		return first !== '[' && first !== '{';
+	}
+
+	async function _saveSites() {
+		var json = JSON.stringify( state.sites );
+		if ( _cryptoKey && _cryptoKey.passphrase ) {
+			json = await _encryptString( json, _cryptoKey.passphrase );
+		}
+		localStorage.setItem( 'rsa_sites', json );
+	}
+
+	async function _saveAiProvider() {
+		if ( ! state.aiProvider ) {
+			localStorage.removeItem( 'rsa_ai_provider' );
+			return;
+		}
+		var json = JSON.stringify( state.aiProvider );
+		if ( _cryptoKey && _cryptoKey.passphrase ) {
+			json = await _encryptString( json, _cryptoKey.passphrase );
+		}
+		localStorage.setItem( 'rsa_ai_provider', json );
+	}
+
+	// -----------------------------------------------------------------------
+	// CSP: dynamically add user-configured site URLs to connect-src.
+	// -----------------------------------------------------------------------
+	function _updateCSP() {
+		var meta = document.querySelector( 'meta[http-equiv="Content-Security-Policy"]' );
+		if ( ! meta ) return;
+		var sites = [];
+		try {
+			var raw = localStorage.getItem( 'rsa_sites' );
+			if ( raw ) {
+				if ( _isEncrypted( raw ) ) {
+					// Encrypted sites cannot be read without passphrase; skip CSP update.
+					return;
+				}
+				sites = JSON.parse( raw );
+			}
+		} catch ( e ) {
+			return;
+		}
+		var origins = [ "'self'" ];
+		// Allow localhost for testing environments.
+		if ( location.hostname === 'localhost' || location.hostname === '127.0.0.1' ) {
+			origins.push( 'http://localhost', 'http://127.0.0.1', 'https://example.com' );
+		}
+		for ( var i = 0; i < sites.length; i++ ) {
+			if ( sites[i].siteUrl ) {
+				try {
+					var url = new URL( sites[i].siteUrl );
+					origins.push( url.origin );
+				} catch ( e ) {}
+			}
+		}
+		var content = meta.getAttribute( 'content' );
+		content = content.replace( /connect-src [^;]+/, 'connect-src ' + origins.join( ' ' ) );
+		meta.setAttribute( 'content', content );
+	}
 
 	// -----------------------------------------------------------------------
 	// Init
 	// -----------------------------------------------------------------------
 	document.addEventListener( 'DOMContentLoaded', function () {
-		loadStoredSites();
+		initFlow();
+	} );
 
-		// Load premium status from RSA_CONFIG (injected by WordPress)
-		if ( window.RSA_CONFIG ) {
-			state.isPremium  = window.RSA_CONFIG.isPremium  || false;
-			state.upgradeUrl = window.RSA_CONFIG.upgradeUrl || '';
+	async function initFlow() {
+		var cryptoAvailable = typeof crypto !== 'undefined' && crypto.subtle;
+		var hasSites = localStorage.getItem( 'rsa_sites' );
+		var hasAi  = localStorage.getItem( 'rsa_ai_provider' );
+
+		if ( ! cryptoAvailable ) {
+			loadStoredSites();
+			continueInit();
+			return;
 		}
 
-		var nonceAuth = !! ( window.RSA_CONFIG && window.RSA_CONFIG.nonce && state.siteUrl );
-		if ( ( state.siteUrl && state.credentials ) || nonceAuth ) {
+		if ( ! hasSites && ! hasAi ) {
+			loadStoredSites();
+			continueInit();
+			return;
+		}
+
+		var sitesEncrypted = hasSites && _isEncrypted( hasSites );
+		var aiEncrypted    = hasAi  && _isEncrypted( hasAi );
+
+		if ( sitesEncrypted || aiEncrypted ) {
+			showUnlockOverlay();
+			bindUnlock();
+		} else {
+			showSetPassphraseOverlay();
+			bindSetPassphrase();
+		}
+	}
+
+	function continueInit() {
+		_updateCSP();
+		if ( state.siteUrl && state.credentials ) {
 			renderSiteSwitcher();
 			showApp();
 			if ( ! state.isPremium ) {
@@ -83,9 +241,10 @@
 		bindAddSite();
 		bindInstallPrompt();
 		bindAiSettings();
-		showIosInstallTip();
+		bindUnlock();
+		bindSetPassphrase();
 
-		// Connection banners — check initial state and listen for changes.
+		// Connection banners
 		if ( navigator.onLine === false ) {
 			setConnBanner( 'offline' );
 		}
@@ -100,18 +259,33 @@
 				renderView( state.view );
 			}
 		} );
-	} );
+	}
 
 	// -----------------------------------------------------------------------
 	// Multi-site storage
 	// -----------------------------------------------------------------------
 
 	function loadStoredSites() {
-		state.sites    = JSON.parse( localStorage.getItem( 'rsa_sites' ) || '[]' );
+		var rawSites = localStorage.getItem( 'rsa_sites' );
+		try {
+			if ( rawSites && ! _isEncrypted( rawSites ) ) {
+				state.sites = JSON.parse( rawSites );
+			} else if ( ! rawSites ) {
+				state.sites = [];
+			}
+			// If encrypted, state.sites is already set by unlock handler.
+		} catch ( e ) { state.sites = []; }
 		state.activeId = localStorage.getItem( 'rsa_active' ) || '';
 		state.period   = localStorage.getItem( 'rsa_period'    ) || '30d';
 		var storedAi   = localStorage.getItem( 'rsa_ai_provider' );
-		state.aiProvider = storedAi ? JSON.parse( storedAi ) : null;
+		try {
+			if ( storedAi && ! _isEncrypted( storedAi ) ) {
+				state.aiProvider = JSON.parse( storedAi );
+			} else if ( ! storedAi ) {
+				state.aiProvider = null;
+			}
+			// If encrypted, state.aiProvider is already set by unlock handler.
+		} catch ( e ) { state.aiProvider = null; }
 		if ( state.aiProvider ) {
 			state.aiProvider.voiceInput  = state.aiProvider.voiceInput  !== undefined ? state.aiProvider.voiceInput  : false;
 			state.aiProvider.voiceOutput = state.aiProvider.voiceOutput !== undefined ? state.aiProvider.voiceOutput : false;
@@ -121,33 +295,6 @@
 		}
 		state.dateFrom = localStorage.getItem( 'rsa_date_from' ) || '';
 		state.dateTo   = localStorage.getItem( 'rsa_date_to'   ) || '';
-
-		// When the app is served from a WP site (/rs-app/), config.js sets
-		// autoSiteUrl and serve_app() injects a nonce.  Auto-register the
-		// current site with empty credentials — nonce authentication is used
-		// instead of Application Passwords for same-origin calls.
-		var autoUrl = window.RSA_CONFIG && window.RSA_CONFIG.autoSiteUrl;
-		var autoNonce = window.RSA_CONFIG && window.RSA_CONFIG.nonce;
-		if ( autoUrl && autoNonce ) {
-			var normalised = autoUrl.replace( /\/$/, '' );
-			var match = state.sites.find( function ( s ) {
-				return s.siteUrl.replace( /\/$/, '' ) === normalised;
-			} );
-			if ( ! match ) {
-				var autoSite = {
-					id         : uid(),
-					label      : ( window.RSA_CONFIG.autoLabel ) || hostname( autoUrl ),
-					siteUrl    : normalised,
-					appUrl     : window.RSA_CONFIG.appUrl || '',
-					credentials: '',
-				};
-				state.sites.unshift( autoSite );
-				localStorage.setItem( 'rsa_sites', JSON.stringify( state.sites ) );
-				match = autoSite;
-			}
-			state.activeId = match.id;
-			localStorage.setItem( 'rsa_active', match.id );
-		}
 
 		syncActiveState();
 	}
@@ -209,7 +356,7 @@
 	}
 
 	/** Save a new site after a successful connection test.  Returns the site object. */
-	function persistSite( siteUrl, username, appPassword, label ) {
+	async function persistSite( siteUrl, username, appPassword, label ) {
 		siteUrl = siteUrl.replace( /\/$/, '' );
 		var site = {
 			id          : uid(),
@@ -218,7 +365,7 @@
 			credentials : btoa( username + ':' + appPassword ),
 		};
 		state.sites.push( site );
-		localStorage.setItem( 'rsa_sites', JSON.stringify( state.sites ) );
+		await _saveSites();
 		state.activeId = site.id;
 		localStorage.setItem( 'rsa_active', site.id );
 		syncActiveState();
@@ -226,9 +373,9 @@
 		return site;
 	}
 
-	function removeSite( id ) {
+	async function removeSite( id ) {
 		state.sites = state.sites.filter( function ( s ) { return s.id !== id; } );
-		localStorage.setItem( 'rsa_sites', JSON.stringify( state.sites ) );
+		await _saveSites();
 		if ( state.activeId === id ) {
 			state.activeId = state.sites.length ? state.sites[0].id : '';
 			localStorage.setItem( 'rsa_active', state.activeId );
@@ -296,7 +443,7 @@
 
 		fetch( url, { headers: headers } )
 		.then( function ( r ) { return r.ok ? r.json() : null; } )
-		.then( function ( json ) {
+		.then( async function ( json ) {
 			if ( ! json || ! json.data ) return;
 			var remoteSites = json.data.sites || [];
 
@@ -326,7 +473,7 @@
 							credentials: '',
 						} );
 					} );
-					localStorage.setItem( 'rsa_sites', JSON.stringify( state.sites ) );
+					await _saveSites();
 					renderSiteSwitcher();
 				} else if ( confirm( 'Remove these sites from your account sync?' ) ) {
 					// User declined to add them — remove from remote by pushing current local list
@@ -342,7 +489,9 @@
 					// User chose not to sync — offer to remove from local
 					var removeNames = toSync.filter( function ( s ) { return s.id !== state.activeId; } );
 					if ( removeNames.length && confirm( 'Remove them from this device instead?' ) ) {
-						removeNames.forEach( function ( s ) { removeSite( s.id ); } );
+						for ( var i = 0; i < removeNames.length; i++ ) {
+							await removeSite( removeNames[i].id );
+						}
 						renderSiteSwitcher();
 					}
 				}
@@ -362,17 +511,11 @@
 
 	/**
 	 * Return the correct auth headers for a given absolute URL.
-	 * Same-origin auto-site uses the injected WP REST nonce (cookie auth +
-	 * nonce).
-	 * Other sites use Application Password Basic auth.
+	 * Application Password Basic auth is used for all requests.
 	 */
 	function getAuthHeaders( url ) {
-		var nonce   = window.RSA_CONFIG && window.RSA_CONFIG.nonce;
-		var autoUrl = window.RSA_CONFIG && window.RSA_CONFIG.autoSiteUrl;
 		var headers = { 'Accept': 'application/json' };
-		if ( nonce && autoUrl && url.toLowerCase().startsWith( autoUrl.toLowerCase() ) ) {
-			headers['X-WP-Nonce'] = nonce;
-		} else if ( state.credentials ) {
+		if ( state.credentials ) {
 			headers['Authorization'] = 'Basic ' + state.credentials;
 		}
 		return headers;
@@ -402,25 +545,6 @@
 			headers: getAuthHeaders( url ),
 		} ).then( function ( res ) {
 			if ( res.status === 401 || res.status === 403 ) {
-				// If using nonce auth and we get a 403, the nonce may have expired.
-				// Fetch a fresh nonce from WP and retry once.
-				var nonce = window.RSA_CONFIG && window.RSA_CONFIG.nonce;
-				var autoUrl = window.RSA_CONFIG && window.RSA_CONFIG.autoSiteUrl;
-				if ( res.status === 403 && nonce && autoUrl && url.toLowerCase().startsWith( autoUrl.toLowerCase() ) ) {
-					return fetch( autoUrl + '/wp-json/', { headers: { 'Accept': 'application/json' } } )
-						.then( function ( r ) { return r.ok ? r.json() : null; } )
-						.then( function ( json ) {
-							if ( json && json.nonce ) {
-								window.RSA_CONFIG.nonce = json.nonce;
-							}
-							return fetch( url, { method: 'GET', headers: getAuthHeaders( url ) } );
-						} )
-						.then( function ( r2 ) {
-							if ( r2.status === 401 || r2.status === 403 ) throw new Error( 'auth' );
-							if ( ! r2.ok ) throw new Error( 'HTTP ' + r2.status );
-							return r2.json();
-						} );
-				}
 				throw new Error( 'auth' );
 			}
 			if ( ! res.ok ) {
@@ -485,6 +609,151 @@
 	}
 
 	// -----------------------------------------------------------------------
+	// Unlock / Set Passphrase overlays
+	// -----------------------------------------------------------------------
+
+	function showUnlockOverlay() {
+		document.getElementById( 'rsa-unlock' ).hidden = false;
+		document.getElementById( 'rsa-login' ).hidden  = true;
+		document.getElementById( 'rsa-app' ).hidden     = true;
+		document.getElementById( 'rsa-add-site' ).hidden = true;
+		var passField = document.getElementById( 'rsa-unlock-pass' );
+		if ( passField ) passField.focus();
+	}
+
+	function hideUnlockOverlay() {
+		document.getElementById( 'rsa-unlock' ).hidden = true;
+	}
+
+	function showSetPassphraseOverlay() {
+		document.getElementById( 'rsa-set-pass' ).hidden = false;
+		document.getElementById( 'rsa-login' ).hidden    = true;
+		document.getElementById( 'rsa-app' ).hidden       = true;
+		document.getElementById( 'rsa-add-site' ).hidden = true;
+	}
+
+	function hideSetPassphraseOverlay() {
+		document.getElementById( 'rsa-set-pass' ).hidden = true;
+	}
+
+	function bindUnlock() {
+		var unlockBtn = document.getElementById( 'rsa-unlock-btn' );
+		if ( unlockBtn && unlockBtn.dataset.bound ) return;
+		var clearBtn  = document.getElementById( 'rsa-unlock-clear-btn' );
+		var passField = document.getElementById( 'rsa-unlock-pass' );
+		var errorDiv  = document.getElementById( 'rsa-unlock-error' );
+
+		if ( unlockBtn ) {
+			unlockBtn.dataset.bound = '1';
+			unlockBtn.addEventListener( 'click', async function () {
+				var passphrase = ( passField && passField.value ) || '';
+				if ( ! passphrase ) {
+					if ( errorDiv ) errorDiv.textContent = 'Please enter your passphrase.';
+					return;
+				}
+				try {
+					var hasSites = localStorage.getItem( 'rsa_sites' );
+					var hasAi    = localStorage.getItem( 'rsa_ai_provider' );
+
+					if ( hasSites && _isEncrypted( hasSites ) ) {
+						var decrypted = await _decryptString( hasSites, passphrase );
+						state.sites = JSON.parse( decrypted );
+					}
+					if ( hasAi && _isEncrypted( hasAi ) ) {
+						var decryptedAi = await _decryptString( hasAi, passphrase );
+						state.aiProvider = JSON.parse( decryptedAi );
+					}
+
+					_cryptoKey = { passphrase: passphrase };
+					hideUnlockOverlay();
+					syncActiveState();
+					continueInit();
+				} catch ( e ) {
+					if ( errorDiv ) errorDiv.textContent = 'Incorrect passphrase. Please try again.';
+				}
+			} );
+		}
+
+		if ( clearBtn ) {
+			clearBtn.addEventListener( 'click', function () {
+				if ( confirm( 'This will remove all your connected sites and settings. Continue?' ) ) {
+					localStorage.removeItem( 'rsa_sites' );
+					localStorage.removeItem( 'rsa_ai_provider' );
+					localStorage.removeItem( 'rsa_active' );
+					state.sites    = [];
+					state.activeId = '';
+					hideUnlockOverlay();
+					loadStoredSites();
+					continueInit();
+				}
+			} );
+		}
+	}
+
+	function bindSetPassphrase() {
+		var setBtn  = document.getElementById( 'rsa-set-pass-btn' );
+		if ( setBtn && setBtn.dataset.bound ) return;
+		var skipBtn = document.getElementById( 'rsa-set-pass-skip-btn' );
+		var pass1   = document.getElementById( 'rsa-set-pass-1' );
+		var pass2   = document.getElementById( 'rsa-set-pass-2' );
+		var errorDiv = document.getElementById( 'rsa-set-pass-error' );
+
+		if ( setBtn ) {
+			setBtn.dataset.bound = '1';
+			setBtn.addEventListener( 'click', async function () {
+				var p1 = ( pass1 && pass1.value ) || '';
+				var p2 = ( pass2 && pass2.value ) || '';
+
+				if ( ! p1 ) {
+					if ( errorDiv ) errorDiv.textContent = 'Please enter a passphrase.';
+					return;
+				}
+				if ( p1 !== p2 ) {
+					if ( errorDiv ) errorDiv.textContent = 'Passphrases do not match.';
+					return;
+				}
+				if ( p1.length < 6 ) {
+					if ( errorDiv ) errorDiv.textContent = 'Passphrase must be at least 6 characters.';
+					return;
+				}
+
+				try {
+					var hasSites = localStorage.getItem( 'rsa_sites' );
+					var hasAi    = localStorage.getItem( 'rsa_ai_provider' );
+
+					if ( hasSites && ! _isEncrypted( hasSites ) ) {
+						var encrypted = await _encryptString( hasSites, p1 );
+						localStorage.setItem( 'rsa_sites', encrypted );
+						state.sites = JSON.parse( hasSites );
+					}
+					if ( hasAi && ! _isEncrypted( hasAi ) ) {
+						var encryptedAi = await _encryptString( hasAi, p1 );
+						localStorage.setItem( 'rsa_ai_provider', encryptedAi );
+						state.aiProvider = JSON.parse( hasAi );
+					}
+
+					_cryptoKey = { passphrase: p1 };
+					hideSetPassphraseOverlay();
+					syncActiveState();
+					continueInit();
+				} catch ( e ) {
+					if ( errorDiv ) errorDiv.textContent = 'Encryption failed. Please try again.';
+				}
+			} );
+		}
+
+		if ( skipBtn ) {
+			skipBtn.addEventListener( 'click', function () {
+				if ( confirm( 'Without encryption, your credentials are stored as plain text. Continue?' ) ) {
+					hideSetPassphraseOverlay();
+					loadStoredSites();
+					continueInit();
+				}
+			} );
+		}
+	}
+
+	// -----------------------------------------------------------------------
 	// Plugin version sync
 	// -----------------------------------------------------------------------
 
@@ -524,7 +793,7 @@
 
 	/**
 	 * Returns the current semver extracted from the Tauri local URL, e.g.
-	 * http://tauri.localhost/1.4.1/  →  "1.4.1", or null if at root.
+	 * http://tauri.localhost/v/2.4.15/stable/  →  "2.4.15", or null if at root.
 	 */
 	function getTauriCurrentVersion() {
 		var m = window.location.pathname.match( /^\/(?:v\/)?([0-9]+\.[0-9]+\.[0-9]+)\// );
@@ -532,63 +801,114 @@
 	}
 
 	/**
-	 * Navigate to a bundled versioned folder in the Tauri local server.
-	 * Falls back to the latest bundled version if the requested one isn't found,
-	 * and shows an update prompt if the plugin version is newer than all bundles.
+	 * Semver comparison: negative if a < b, 0 if equal, positive if a > b.
 	 */
-	function tauriNavigateToVersion( pluginVersion ) {
+	function semverCompare( a, b ) {
+		var pa = a.split( '.' ).map( Number );
+		var pb = b.split( '.' ).map( Number );
+		for ( var i = 0; i < 3; i++ ) {
+			if ( pa[ i ] !== pb[ i ] ) return pa[ i ] - pb[ i ];
+		}
+		return 0;
+	}
+
+	/**
+	 * Sort comparator for descending semver order.
+	 */
+	function semverDesc( a, b ) { return semverCompare( b, a ); }
+
+	/**
+	 * Navigate to a bundled versioned folder in the Tauri local server.
+	 * Falls back to the newest bundled version that is <= pluginVersion,
+	 * and shows an update prompt only when the plugin is newer than all bundles.
+	 *
+	 * @param {string} pluginVersion - Semver version string.
+	 * @param {string} [channel] - Release channel ('stable' or 'beta'). Default 'stable'.
+	 */
+	function tauriNavigateToVersion( pluginVersion, channel ) {
+		channel = /^(stable|beta)$/.test( channel ) ? channel : 'stable';
 		// Reject anything that is not a clean semver — prevents path traversal
 		// if the API response were ever tampered with.
 		if ( ! /^\d+\.\d+\.\d+$/.test( pluginVersion ) ) return;
 		var current = getTauriCurrentVersion();
 		if ( current === pluginVersion ) return; // Already on correct version
 
-		fetch( '/versions.json' )
+		var versionUrl  = '/v/' + pluginVersion + '/' + channel + '/';
+		var indexUrl    = versionUrl + 'index.html';
+		var versionsFile = channel === 'beta' ? '/versions-beta.json' : '/versions.json';
+
+		fetch( versionsFile )
 			.then( function ( r ) { return r.ok ? r.json() : []; } )
 			.then( function ( bundled ) {
+				// Fall back to versions.json if beta list is empty
+				if ( ! bundled.length && versionsFile === '/versions-beta.json' ) {
+					return fetch( '/versions.json' ).then( function ( r ) { return r.ok ? r.json() : []; } );
+				}
+				return bundled;
+			} )
+			.then( function ( bundled ) {
+				if ( ! Array.isArray( bundled ) ) {
+					showCompatBanner( 'pluginTooNew', { version: pluginVersion } );
+					return;
+				}
 				if ( bundled.indexOf( pluginVersion ) !== -1 ) {
 					// Verify the versioned folder is actually present before navigating.
-					fetch( '/v/' + pluginVersion + '/index.html', { method: 'HEAD' } )
+					fetch( indexUrl, { method: 'HEAD' } )
 						.then( function ( r ) {
 							if ( r.ok ) {
-								window.location.href = '/v/' + pluginVersion + '/';
+								window.location.href = versionUrl;
+							} else if ( channel !== 'stable' ) {
+								// Channel subdir not found — try stable as fallback
+								window.location.href = '/v/' + pluginVersion + '/stable/';
 							}
 						} )
 						.catch( function () {} );
 					return;
 				}
-				// Plugin not in bundled versions — check if a desktop update exists.
-				// Only show the banner if an actual newer desktop build is available.
-				var latest = bundled.slice().sort( function ( a, b ) {
-					var pa = a.split( '.' ).map( Number );
-					var pb = b.split( '.' ).map( Number );
-					for ( var i = 0; i < 3; i++ ) {
-						if ( pa[ i ] !== pb[ i ] ) return pb[ i ] - pa[ i ];
-					}
-					return 0;
-				} )[ 0 ];
-				fetch( '/dist/update.json' )
-					.then( function ( r ) { return r.ok ? r.json() : null; } )
-					.then( function ( upd ) {
-						if ( upd && upd.version ) {
-							var uv = upd.version.split( '.' ).map( Number );
-							var bv = latest.split( '.' ).map( Number );
-							var newer = false;
-							for ( var i = 0; i < 3; i++ ) {
-								if ( uv[ i ] > bv[ i ] ) { newer = true; break; }
-								if ( uv[ i ] < bv[ i ] ) break;
-							}
-							if ( newer ) {
+				// Plugin not in bundled versions — find the newest compatible bundle.
+				var compatible = bundled
+					.filter( function ( v ) { return semverCompare( v, pluginVersion ) <= 0; } )
+					.sort( semverDesc );
+				var fallback = compatible[ 0 ];
+
+				// If every bundle is newer than the plugin, fall back to the oldest
+				// bundle (closest to the plugin version).
+				var allNewer = bundled.every( function ( v ) { return semverCompare( v, pluginVersion ) > 0; } );
+				if ( allNewer ) {
+					fallback = bundled.slice().sort( function ( a, b ) { return semverCompare( a, b ); } )[ 0 ];
+				}
+
+				// Show update banner only when the plugin is strictly newer than
+				// every bundled version (desktop app truly needs an update).
+				var allOlder = bundled.every( function ( v ) { return semverCompare( v, pluginVersion ) < 0; } );
+				if ( allOlder ) {
+					fetch( '/dist/update.json' )
+						.then( function ( r ) { return r.ok ? r.json() : null; } )
+						.then( function ( upd ) {
+							if ( upd && upd.version && semverCompare( upd.version, pluginVersion ) >= 0 ) {
 								showDesktopUpdateBanner( pluginVersion, bundled );
 							}
-						}
-					} )
-					.catch( function () {} );
-				if ( latest && current !== latest ) {
-					window.location.href = '/v/' + latest + '/';
+						} )
+						.catch( function () {} );
+				}
+
+				if ( fallback && current !== fallback ) {
+					window.location.href = '/v/' + fallback + '/' + channel + '/';
 				}
 			} )
 			.catch( function () {} );
+	}
+
+	/**
+	 * Detect the app version from the current URL, or null if unknown.
+	 * Browser PWA: extracts from versioned path (e.g. /v/2.4.27/).
+	 * Desktop: uses getTauriCurrentVersion().
+	 */
+	function getAppVersion() {
+		var v = getTauriCurrentVersion();
+		if ( v ) return v;
+		var base = getVersionedAppBase();
+		return base ? base.current : null;
 	}
 
 	/**
@@ -597,12 +917,7 @@
 	 */
 	function showDesktopUpdateBanner( pluginVersion, bundled ) {
 		if ( document.getElementById( 'rsa-desktop-update-banner' ) ) return;
-		var latest  = bundled.slice().sort( function ( a, b ) {
-			var pa = a.split( '.' ).map( Number );
-			var pb = b.split( '.' ).map( Number );
-			for ( var i = 0; i < 3; i++ ) { if ( pa[i] !== pb[i] ) return pb[i] - pa[i]; }
-			return 0;
-		} )[ 0 ] || '?';
+		var latest  = bundled.slice().sort( semverDesc )[ 0 ] || '?';
 		var banner = document.createElement( 'div' );
 		banner.id = 'rsa-desktop-update-banner';
 		banner.innerHTML =
@@ -614,6 +929,66 @@
 		document.getElementById( 'rsa-desktop-update-dismiss' ).addEventListener( 'click', function () {
 			banner.remove();
 		} );
+	}
+
+	/**
+	 * Show a compatibility warning banner. Dismisses any existing one first.
+	 *
+	 * @param {string} status - 'ok' | 'appTooNew' | 'pluginTooNew' | 'envMismatch'
+	 * @param {object} info - The /info response data.
+	 */
+	function showCompatBanner( status, info ) {
+		var existing = document.getElementById( 'rsa-compat-banner' );
+		if ( existing ) existing.remove();
+		if ( status === 'ok' ) return;
+
+		var msg = '';
+		var appV = getAppVersion() || 'this';
+		if ( status === 'appTooNew' ) {
+			msg = 'Your app (v' + esc( appV ) + ') is newer than this site\'s plugin (v' + esc( info.version ) +
+			      '). Some features may not work. Use the app matching the plugin version for best compatibility.';
+		} else if ( status === 'pluginTooNew' ) {
+			msg = 'This site\'s plugin (v' + esc( info.version ) + ') is newer than your app (v' + esc( appV ) +
+			      '). Update your app for full compatibility.';
+		} else if ( status === 'envMismatch' ) {
+			msg = 'This is a ' + esc( info.env ) + ' site. For best compatibility, use the matching ' +
+			      esc( info.env ) + ' app at ' + esc( info.app_url ) + '.';
+		}
+		if ( ! msg ) return;
+
+		var banner = document.createElement( 'div' );
+		banner.id = 'rsa-compat-banner';
+		banner.innerHTML =
+			'<span class="rsa-compat-icon">&#9888;</span>' +
+			'<span>' + msg + '</span>' +
+			'<button id="rsa-compat-dismiss" aria-label="Dismiss">&times;</button>';
+		document.body.insertBefore( banner, document.body.firstChild );
+		document.getElementById( 'rsa-compat-dismiss' ).addEventListener( 'click', function () {
+			banner.remove();
+		} );
+	}
+
+	/**
+	 * Get per-site compatibility state from localStorage.
+	 */
+	function getCompatState( siteId ) {
+		try {
+			var raw = localStorage.getItem( 'rsa_compat_' + siteId );
+			return raw ? JSON.parse( raw ) : null;
+		} catch ( e ) { return null; }
+	}
+
+	/**
+	 * Set per-site compatibility state in localStorage.
+	 */
+	function setCompatState( siteId, status, info ) {
+		var stateObj = {
+			status        : status,
+			pluginVersion : info.version,
+			appVersion    : getAppVersion() || null,
+			timestamp     : Date.now()
+		};
+		localStorage.setItem( 'rsa_compat_' + siteId, JSON.stringify( stateObj ) );
 	}
 
 	function checkPluginVersion() {
@@ -631,12 +1006,44 @@
 					state.isPremium = !! info.is_premium;
 				}
 
+				// Store release channel for version routing
+				state.channel = info.channel === 'beta' ? 'beta' : 'stable';
+
 				var badge = document.getElementById( 'rsa-plugin-version' );
 				if ( badge ) badge.textContent = 'v' + info.version;
 
+				// ----------------------------------------------------------------
+				// Compatibility check
+				// ----------------------------------------------------------------
+				var appV = getAppVersion();
+				var compatStatus = 'ok';
+
+				if ( appV ) {
+					if ( info.max_app_version && semverCompare( appV, info.max_app_version ) > 0 ) {
+						compatStatus = 'appTooNew';
+					} else if ( info.min_app_version && semverCompare( appV, info.min_app_version ) < 0 ) {
+						compatStatus = 'pluginTooNew';
+					}
+				}
+
+				// Cross-environment mismatch (browser PWA only).
+				if ( ! isTauri() && info.app_url ) {
+					try {
+						var pluginHost = new URL( info.app_url ).hostname;
+						var appHost = window.location.hostname;
+						if ( pluginHost !== appHost ) {
+							compatStatus = 'envMismatch';
+						}
+					} catch ( _ ) {}
+				}
+
+				setCompatState( state.activeId, compatStatus, info );
+				showCompatBanner( compatStatus, info );
+				renderSiteSwitcher(); // Refresh warning indicators
+
 				// In Tauri: route to the matching bundled version folder (local, no external URLs).
 				if ( isTauri() ) {
-					tauriNavigateToVersion( info.version );
+					tauriNavigateToVersion( info.version, state.channel );
 					localStorage.setItem( versionKey, info.version );
 					return;
 				}
@@ -647,10 +1054,11 @@
 					localStorage.setItem( versionKey, info.version );
 					if ( 'caches' in window ) {
 						caches.keys().then( function ( keys ) {
-							return Promise.all( keys.map( function ( k ) { return caches.delete( k ); } ) );
-						} ).then( function () { window.location.reload( true ); } );
-					} else {
-						window.location.reload( true );
+							var toDelete = keys.filter( function ( k ) { return k.indexOf( 'rsa-' ) === 0; } );
+							return Promise.all( toDelete.map( function ( k ) { return caches.delete( k ); } ) );
+					} ).then( function () { window.location.reload(); } );
+				} else {
+					window.location.reload();
 					}
 					return;
 				}
@@ -672,8 +1080,11 @@
 
 		var items = state.sites.map( function ( s ) {
 			var cls = 'rsa-site-menu-item' + ( s.id === state.activeId ? ' rsa-active' : '' );
+			var cst = getCompatState( s.id );
+			var warn = cst && cst.status !== 'ok' ? '<span class="rsa-site-compat-warn" title="Compatibility warning">&#9888;</span>' : '';
 			return '<div class="' + cls + '" data-id="' + esc( s.id ) + '">' +
 				'<span class="rsa-site-menu-label">' + esc( s.label ) + '</span>' +
+				warn +
 				'<button class="rsa-site-menu-remove" data-remove-id="' + esc( s.id ) + '" ' +
 				        'title="Remove site" aria-label="Remove ' + esc( s.label ) + '">&times;</button>' +
 				'</div>';
@@ -695,12 +1106,12 @@
 		} );
 
 		menu.querySelectorAll( '.rsa-site-menu-remove' ).forEach( function ( btn ) {
-			btn.addEventListener( 'click', function ( e ) {
+			btn.addEventListener( 'click', async function ( e ) {
 				e.stopPropagation();
 				var id       = this.dataset.removeId;
 				var wasActive = ( id === state.activeId );
 				if ( ! confirm( 'Remove this site from the app?' ) ) return;
-				removeSite( id );
+				await removeSite( id );
 				renderSiteSwitcher();
 				if ( wasActive ) {
 					destroyCharts();
@@ -768,15 +1179,6 @@
 		if ( otpErr    ) { otpErr.textContent = ''; }
 		if ( addErr    ) { addErr.textContent = ''; }
 		if ( verifyBtn ) { verifyBtn.disabled = false; verifyBtn.textContent = 'Verify Code'; }
-
-		// When served from a WP site, pre-fill the URL so the user doesn't have
-		// to type it in.  No fallback: if autoSiteUrl is not set, leave blank.
-		if ( ! prefill ) {
-			var autoUrl = window.RSA_CONFIG && window.RSA_CONFIG.autoSiteUrl;
-			if ( autoUrl && urlField ) {
-				urlField.value = autoUrl;
-			}
-		}
 
 		state._otpVerified = null;
 
@@ -910,8 +1312,8 @@
 			state.credentials = btoa( username + ':' + appPass );
 			state.cache       = {};
 
-			apiGet( 'overview', { period: '7d' } ).then( function () {
-				persistSite( siteUrl, username, appPass, label );
+			apiGet( 'overview', { period: '7d' } ).then( async function () {
+				await persistSite( siteUrl, username, appPass, label );
 				state._otpVerified = null;
 				renderSiteSwitcher();
 				hideAddSiteOverlay();
@@ -960,10 +1362,6 @@
 			var link = document.querySelector( '.rsa-nav-link[data-view="' + view + '"]' );
 			if ( link ) {
 				link.classList.add( 'rsa-nav-premium' );
-				var badge = document.createElement( 'span' );
-				badge.className = 'rsa-nav-badge';
-				badge.textContent = 'Premium';
-				link.appendChild( badge );
 			}
 		} );
 	}
@@ -1002,6 +1400,7 @@
 				woocommerce : 'WooCommerce',
 				install     : 'Install',
 				'ai-settings': 'AI Settings',
+			'ai-chat'    : 'AI Assistant',
 			};
 			document.getElementById( 'rsa-view-title' ).textContent = titles[ view ] || view;
 
@@ -1069,28 +1468,6 @@
 	}
 
 	// -----------------------------------------------------------------------
-	// iOS Safari install tip
-	// -----------------------------------------------------------------------
-	function showIosInstallTip() {
-		var ua         = navigator.userAgent || '';
-		var isIos      = /iphone|ipad|ipod/i.test( ua );
-		var isSafari   = /safari/i.test( ua ) && ! /chrome|crios|fxios|android/i.test( ua );
-		var standalone = 'standalone' in window.navigator && window.navigator.standalone;
-		if ( ! isIos || ! isSafari || standalone ) return;
-
-		var tip = document.createElement( 'div' );
-		tip.id = 'rsa-ios-tip';
-		tip.setAttribute( 'role', 'status' );
-		tip.innerHTML =
-			'<span>Tap <strong>Share</strong> ↗ then <strong>“Add to Home Screen”</strong> to install this app.</span>' +
-			'<button type="button" aria-label="Dismiss" id="rsa-ios-tip-close">×</button>';
-		document.body.appendChild( tip );
-		document.getElementById( 'rsa-ios-tip-close' ).addEventListener( 'click', function () {
-			tip.remove();
-			try { localStorage.setItem( 'rsa_ios_tip_dismissed', '1' ); } catch ( e ) {}
-		} );
-	}
-
 	// -----------------------------------------------------------------------
 	// PWA install prompt
 	// -----------------------------------------------------------------------
@@ -1139,37 +1516,55 @@
 			if ( e.target.id === 'rsa-ai-provider' ) {
 				applyProviderPreset( e.target.value );
 			}
+			if ( e.target.id === 'rsa-ai-model' ) {
+				var customRow = document.getElementById( 'rsa-ai-model-custom-row' );
+				if ( customRow ) {
+					customRow.style.display = e.target.value === '__custom__' ? '' : 'none';
+				}
+			}
 		} );
-		document.addEventListener( 'click', function ( e ) {
-			if ( e.target.id === 'rsa-ai-tauri-detect' ) {
-				onTauriDetect();
-				return;
-			}
-			if ( e.target.id === 'rsa-ai-save' ) {
-				var endpoint = document.getElementById( 'rsa-ai-endpoint' ).value.trim();
-				var apiKey   = document.getElementById( 'rsa-ai-key' ).value.trim();
-				var model    = document.getElementById( 'rsa-ai-model' ).value.trim();
-				if ( ! endpoint || ! model ) return;
-				var voiceInput  = document.getElementById( 'rsa-ai-voice-input' ) ? document.getElementById( 'rsa-ai-voice-input' ).checked : false;
-				var voiceOutput = document.getElementById( 'rsa-ai-voice-output' ) ? document.getElementById( 'rsa-ai-voice-output' ).checked : false;
-				var voiceLang   = document.getElementById( 'rsa-ai-voice-lang' ) ? document.getElementById( 'rsa-ai-voice-lang' ).value : 'en-US';
-				var voiceSpeed  = document.getElementById( 'rsa-ai-voice-speed' ) ? parseFloat( document.getElementById( 'rsa-ai-voice-speed' ).value ) : 1.0;
-				var autoSpeak   = document.getElementById( 'rsa-ai-auto-speak' ) ? document.getElementById( 'rsa-ai-auto-speak' ).checked : false;
-				state.aiProvider = {
-					endpoint: endpoint,
-					apiKey: apiKey || '',
-					model: model,
-					voiceInput: voiceInput,
-					voiceOutput: voiceOutput,
-					voiceLang: voiceLang,
-					voiceSpeed: voiceSpeed,
-					autoSpeak: autoSpeak,
-				};
-				localStorage.setItem( 'rsa_ai_provider', JSON.stringify( state.aiProvider ) );
-				var btn = document.getElementById( 'rsa-ai-save' );
-				btn.textContent = 'Saved!';
-				setTimeout( function () { btn.textContent = 'Save AI Settings'; }, 2000 );
-			}
+			document.addEventListener( 'click', function ( e ) {
+				if ( e.target.id === 'rsa-ai-tauri-detect' ) {
+					onTauriDetect();
+					return;
+				}
+				if ( e.target.id === 'rsa-ai-refresh-models' ) {
+					onRefreshModels();
+					return;
+				}
+				if ( e.target.id === 'rsa-ai-save' ) {
+					( async function () {
+						var endpoint = document.getElementById( 'rsa-ai-endpoint' ).value.trim();
+						var apiKey   = document.getElementById( 'rsa-ai-key' ).value.trim();
+						var modelSelect = document.getElementById( 'rsa-ai-model' );
+						var model = modelSelect ? modelSelect.value.trim() : '';
+						if ( model === '__custom__' ) {
+							var customInput = document.getElementById( 'rsa-ai-model-custom' );
+							model = customInput ? customInput.value.trim() : '';
+						}
+						if ( ! endpoint || ! model ) return;
+						var voiceInput  = document.getElementById( 'rsa-ai-voice-input' ) ? document.getElementById( 'rsa-ai-voice-input' ).checked : false;
+						var voiceOutput = document.getElementById( 'rsa-ai-voice-output' ) ? document.getElementById( 'rsa-ai-voice-output' ).checked : false;
+						var voiceLang   = document.getElementById( 'rsa-ai-voice-lang' ) ? document.getElementById( 'rsa-ai-voice-lang' ).value : 'en-US';
+						var voiceSpeed  = document.getElementById( 'rsa-ai-voice-speed' ) ? parseFloat( document.getElementById( 'rsa-ai-voice-speed' ).value ) : 1.0;
+						var autoSpeak   = document.getElementById( 'rsa-ai-auto-speak' ) ? document.getElementById( 'rsa-ai-auto-speak' ).checked : false;
+						state.aiProvider = {
+							endpoint: endpoint,
+							apiKey: apiKey || '',
+							model: model,
+							voiceInput: voiceInput,
+							voiceOutput: voiceOutput,
+							voiceLang: voiceLang,
+							voiceSpeed: voiceSpeed,
+							autoSpeak: autoSpeak,
+						};
+						await _saveAiProvider();
+						var btn = document.getElementById( 'rsa-ai-save' );
+						btn.textContent = 'Saved!';
+						setTimeout( function () { btn.textContent = 'Save AI Settings'; }, 2000 );
+					}() );
+					return;
+				}
 			if ( e.target.id === 'rsa-ai-clear' ) {
 				state.aiProvider = null;
 				localStorage.removeItem( 'rsa_ai_provider' );
@@ -1178,7 +1573,11 @@
 				var ep = document.getElementById( 'rsa-ai-endpoint' );
 				if ( ep ) { ep.value = 'https://api.openai.com/v1/chat/completions'; ep.readOnly = true; ep.style.background = '#f5f5f5'; }
 				var mod = document.getElementById( 'rsa-ai-model' );
-				if ( mod ) mod.value = '';
+				if ( mod ) { mod.innerHTML = '<option value="">Select a model…</option><option value="__custom__">Custom model…</option>'; mod.value = ''; }
+				var customRow = document.getElementById( 'rsa-ai-model-custom-row' );
+				if ( customRow ) customRow.style.display = 'none';
+				var customInput = document.getElementById( 'rsa-ai-model-custom' );
+				if ( customInput ) customInput.value = '';
 				var keyF = document.getElementById( 'rsa-ai-key' );
 				if ( keyF ) keyF.value = '';
 				var keyRow = document.getElementById( 'rsa-ai-key-row' );
@@ -1260,9 +1659,10 @@
 			case 'heatmap'    : renderHeatmap( container );     break;
 			case 'export'     : renderExport( container );      break;
 			case 'woocommerce': renderWoocommerce( container ); break;
-			case 'install'    : renderInstall( container );      break;
-			case 'ai-settings': renderAiSettings( container );   break;
-			default: setLoading( false );
+		case 'install'    : renderInstall( container );      break;
+		case 'ai-settings': renderAiSettings( container );   break;
+		case 'ai-chat'    : renderAiChat( container );       break;
+		default: setLoading( false );
 		}
 
 		startAutoRefresh();
@@ -1314,6 +1714,61 @@
 	// -----------------------------------------------------------------------
 	// AI Chat
 	// -----------------------------------------------------------------------
+
+	function getChatHistoryKey() {
+		return 'rsa_chat_' + ( state.siteUrl || 'global' ).replace( /[^a-z0-9]/gi, '_' );
+	}
+
+	function loadChatHistory() {
+		try {
+			var raw = localStorage.getItem( getChatHistoryKey() );
+			return raw ? JSON.parse( raw ) : [];
+		} catch ( _ ) { return []; }
+	}
+
+	function saveChatHistory( history ) {
+		try {
+			localStorage.setItem( getChatHistoryKey(), JSON.stringify( history.slice( -100 ) ) );
+		} catch ( _ ) {}
+	}
+
+	function clearChatHistory() {
+		localStorage.removeItem( getChatHistoryKey() );
+	}
+
+	function parseAiMarkdown( text ) {
+		var html = esc( text );
+		// Bold
+		html = html.replace( /\*\*(.+?)\*\*/g, '<strong>$1</strong>' );
+		// Italic
+		html = html.replace( /\*(.+?)\*/g, '<em>$1</em>' );
+		// Inline code
+		html = html.replace( /`([^`]+)`/g, '<code style="background:#f5f5f5;padding:2px 5px;border-radius:3px;font-size:12px;font-family:monospace;">$1</code>' );
+		// Code blocks (but NOT ```chart blocks - those are handled separately)
+		html = html.replace( /```(?!chart\n)([\s\S]*?)```/g, function ( _, inner ) {
+			return '<pre style="background:#f8f9fa;padding:10px;border-radius:6px;overflow-x:auto;font-size:12px;font-family:monospace;border:1px solid #e9ecef;margin:8px 0;"><code>' + inner.replace( /</g, '&lt;' ) + '</code></pre>';
+		} );
+		// Numbered lists — wrap in <ol>
+		html = html.replace( /^([ \t]*)\d+\. (.+)$/gm, function ( _, indent, item ) {
+			var pad = indent.length * 12;
+			return '<li style="margin-left:' + pad + 'px;">' + item + '</li>';
+		} );
+		html = html.replace( /(<li[^>]*>.*<\/li>\n?)+/g, function ( match ) {
+			return '<ol style="margin:6px 0;padding-left:18px;list-style:decimal;">' + match + '</ol>';
+		} );
+		// Unordered lists — wrap in <ul>
+		html = html.replace( /^([ \t]*)[-*+] (.+)$/gm, function ( _, indent, item ) {
+			var pad = indent.length * 12;
+			return '<li style="margin-left:' + pad + 'px;">' + item + '</li>';
+		} );
+		html = html.replace( /(<li[^>]*>.*<\/li>\n?)+/g, function ( match ) {
+			return '<ul style="margin:6px 0;padding-left:18px;list-style:disc;">' + match + '</ul>';
+		} );
+		// Line breaks
+		html = html.replace( /\n/g, '<br>' );
+		return html;
+	}
+
 	function renderAiChat( container ) {
 		setLoading( false );
 		var siteUrl = state.siteUrl;
@@ -1324,37 +1779,131 @@
 		var ap = state.aiProvider || {};
 		var supportsSpeech = typeof SpeechRecognition !== 'undefined' || typeof webkitSpeechRecognition !== 'undefined';
 		var supportsTTS    = typeof speechSynthesis !== 'undefined';
+		var modelLabel = ap.model || 'No model selected';
 
 		container.innerHTML =
-			'<div style="max-width:800px;margin:0 auto;padding:0 16px;">' +
-				'<h2 style="margin-top:0;">AI Analytics Assistant</h2>' +
-				( hasAiProvider ? '' : '<div style="background:#fff8e1;border:1px solid #ffe082;border-radius:6px;padding:12px;margin-bottom:16px;font-size:13px;color:#6d4c00;">' +
-					'Set up your AI provider in <strong>AI Settings</strong> for conversational answers. ' +
-					'For now, the assistant shows pre-built insights from your data.</div>' ) +
-				'<div id="rsa-ai-insights" style="margin-bottom:16px;"></div>' +
+			'<div style="max-width:900px;margin:0 auto;padding:0 16px;height:calc(100vh - 140px);display:flex;flex-direction:column;">' +
+
+				// Header
+				'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-shrink:0;">' +
+					'<div>' +
+						'<h2 style="margin:0;font-size:18px;">AI Analytics Assistant</h2>' +
+						( hasAiProvider
+							? '<span style="font-size:12px;color:#888;">Model: ' + esc( modelLabel ) + '</span>'
+							: '<span style="font-size:12px;color:#c0392b;">No AI provider configured</span>' ) +
+					'</div>' +
+					'<div style="display:flex;gap:6px;">' +
+						'<button id="rsa-ai-clear-chat" class="rsa-btn rsa-btn-ghost" style="padding:6px 12px;font-size:12px;" title="Clear conversation">Clear</button>' +
+						( hasAiProvider ? '<a href="#" data-view="ai-settings" class="rsa-btn rsa-btn-ghost" style="padding:6px 12px;font-size:12px;text-decoration:none;">Settings</a>' : '' ) +
+					'</div>' +
+				'</div>' +
+
+				// Setup banner
+				( ! hasAiProvider
+					? '<div style="background:#fff8e1;border:1px solid #ffe082;border-radius:8px;padding:14px 16px;margin-bottom:12px;font-size:13px;color:#6d4c00;flex-shrink:0;">' +
+						'<strong>AI provider not configured.</strong> Go to <a href="#" data-view="ai-settings" style="color:#6d4c00;text-decoration:underline;">AI Settings</a> ' +
+						'to connect OpenAI, Ollama, or another LLM for conversational analytics.</div>'
+					: '' ) +
+
+				// Insights panel (collapsible)
+				'<div id="rsa-ai-insights-wrap" style="margin-bottom:12px;flex-shrink:0;">' +
+					'<button id="rsa-ai-toggle-insights" style="background:none;border:none;padding:0;font-size:12px;color:#888;cursor:pointer;display:flex;align-items:center;gap:4px;margin-bottom:6px;">' +
+						'<span id="rsa-ai-insights-chevron">▼</span> Data Snapshot' +
+					'</button>' +
+					'<div id="rsa-ai-insights" style="background:#f8f9fa;border:1px solid #e9ecef;border-radius:8px;padding:12px 16px;font-size:13px;">' +
+						'<span style="color:#888;">Loading snapshot…</span>' +
+					'</div>' +
+				'</div>' +
+
+				// Quick actions
 				( hasAiProvider
-					? '<div style="background:#fff;border:1px solid #e0e0e0;border-radius:8px;overflow:hidden;display:flex;flex-direction:column;height:450px;">' +
-						'<div style="padding:8px 12px;border-bottom:1px solid #e0e0e0;background:#f8f9fa;display:flex;gap:12px;align-items:center;font-size:12px;color:#888;">' +
-							( ap.voiceOutput && supportsTTS
-								? '<button id="rsa-ai-stop-speech" style="padding:4px 10px;border:1px solid #ccc;border-radius:4px;background:#fff;cursor:pointer;font-size:12px;" hidden>Stop Speaking</button>'
-								: '' ) +
-							'<span id="rsa-ai-voice-status" style="flex:1;font-style:italic;"></span>' +
-						'</div>' +
-						'<div id="rsa-ai-messages" style="flex:1;overflow-y:auto;padding:16px;background:#fafafa;"></div>' +
-						'<div style="padding:12px;border-top:1px solid #e0e0e0;display:flex;gap:6px;align-items:center;">' +
-							( ap.voiceInput && supportsSpeech
-								? '<button id="rsa-ai-mic" style="padding:8px 12px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;font-size:16px;line-height:1;" title="Speak your question">🎤</button>'
-								: '' ) +
-							'<input type="text" id="rsa-ai-input" style="flex:1;padding:10px;border:1px solid #ddd;border-radius:6px;font-size:14px;" placeholder="Ask about your analytics..." autocomplete="off">' +
-							'<button id="rsa-ai-send" style="padding:10px 20px;background:#2e6f8e;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:14px;">Send</button>' +
-						'</div>' +
+					? '<div id="rsa-ai-quick-actions" style="margin-bottom:12px;display:flex;gap:6px;flex-wrap:wrap;flex-shrink:0;">' +
+						'<span style="font-size:12px;color:#888;align-self:center;margin-right:4px;">Ask:</span>' +
+						'<button class="rsa-ai-chip" data-q="What is my traffic overview?">Traffic overview</button>' +
+						'<button class="rsa-ai-chip" data-q="Show me my top pages">Top pages</button>' +
+						'<button class="rsa-ai-chip" data-q="What browsers do my visitors use?">Browsers</button>' +
+						'<button class="rsa-ai-chip" data-q="Where is my traffic coming from?">Referrers</button>' +
+						'<button class="rsa-ai-chip" data-q="Show me a chart of daily pageviews">Pageviews chart</button>' +
+						'<button class="rsa-ai-chip" data-q="What is my bounce rate trend?">Bounce rate</button>' +
 					'</div>'
 					: '' ) +
+
+				// Messages area
+				'<div id="rsa-ai-messages" style="flex:1;overflow-y:auto;padding:12px;background:#fff;border:1px solid #e9ecef;border-radius:8px;margin-bottom:12px;min-height:200px;">' +
+					( ! hasAiProvider ? '<div style="text-align:center;padding:40px 20px;color:#888;font-size:14px;">Configure an AI provider to start chatting with your data.</div>' : '' ) +
+				'</div>' +
+
+				// Typing indicator
+				'<div id="rsa-ai-typing" style="display:none;flex-shrink:0;margin-bottom:8px;font-size:13px;color:#888;padding-left:4px;">' +
+					'<span style="display:inline-flex;gap:3px;align-items:center;">' +
+						'<span style="width:6px;height:6px;background:#bbb;border-radius:50%;animation:rsaPulse 1s infinite;"></span>' +
+						'<span style="width:6px;height:6px;background:#bbb;border-radius:50%;animation:rsaPulse 1s infinite 0.2s;"></span>' +
+						'<span style="width:6px;height:6px;background:#bbb;border-radius:50%;animation:rsaPulse 1s infinite 0.4s;"></span>' +
+					'</span> Thinking…' +
+				'</div>' +
+
+				// Input area
+				'<div style="display:flex;gap:8px;align-items:flex-end;flex-shrink:0;padding-bottom:8px;">' +
+					( ap.voiceInput && supportsSpeech
+						? '<button id="rsa-ai-mic" style="padding:10px 12px;border:1px solid #ddd;border-radius:8px;background:#fff;cursor:pointer;font-size:18px;line-height:1;transition:all 0.2s;flex-shrink:0;" title="Speak your question">🎤</button>'
+						: '' ) +
+					'<div style="flex:1;position:relative;">' +
+						'<textarea id="rsa-ai-input" rows="1" style="width:100%;padding:10px 12px;border:1px solid #ddd;border-radius:8px;font-size:14px;resize:none;overflow:hidden;box-sizing:border-box;min-height:40px;max-height:120px;" placeholder="' + ( hasAiProvider ? 'Ask about your analytics…' : 'Configure AI Settings first…' ) + '" ' + ( ! hasAiProvider ? 'disabled' : '' ) + '></textarea>' +
+					'</div>' +
+					'<button id="rsa-ai-send" style="padding:10px 20px;background:#2e6f8e;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:14px;flex-shrink:0;transition:opacity 0.2s;" ' + ( ! hasAiProvider ? 'disabled' : '' ) + '>Send</button>' +
+				'</div>' +
+
+				// Voice status bar
+				'<div style="display:flex;gap:12px;align-items:center;font-size:12px;color:#888;flex-shrink:0;padding-bottom:4px;min-height:20px;">' +
+					( ap.voiceOutput && supportsTTS
+						? '<button id="rsa-ai-stop-speech" class="rsa-btn rsa-btn-ghost" style="padding:4px 10px;font-size:11px;" hidden>🔊 Stop</button>'
+						: '' ) +
+					'<span id="rsa-ai-voice-status" style="flex:1;font-style:italic;"></span>' +
+					'<span id="rsa-ai-msg-count" style="font-size:11px;color:#bbb;"></span>' +
+				'</div>' +
 			'</div>';
 
-		// Fetch tools and build insights
-		var tools = [ 'overview', 'pages', 'audience', 'referrers', 'behavior' ];
+		var messagesDiv = document.getElementById( 'rsa-ai-messages' );
+		var input = document.getElementById( 'rsa-ai-input' );
+		var sendBtn = document.getElementById( 'rsa-ai-send' );
+		var micBtn  = document.getElementById( 'rsa-ai-mic' );
+		var stopBtn = document.getElementById( 'rsa-ai-stop-speech' );
+		var voiceStatus = document.getElementById( 'rsa-ai-voice-status' );
+		var typingDiv = document.getElementById( 'rsa-ai-typing' );
+		var msgCountSpan = document.getElementById( 'rsa-ai-msg-count' );
+		var insightsDiv = document.getElementById( 'rsa-ai-insights' );
+		var insightsWrap = document.getElementById( 'rsa-ai-insights-wrap' );
+		var insightsToggle = document.getElementById( 'rsa-ai-toggle-insights' );
+		var insightsChevron = document.getElementById( 'rsa-ai-insights-chevron' );
 
+		// --- Chat history ---
+		var chatHistory = loadChatHistory();
+		if ( chatHistory.length && messagesDiv ) {
+			chatHistory.forEach( function ( h ) {
+				addAiMessage( h.role, h.text, true );
+			} );
+		} else if ( hasAiProvider && messagesDiv ) {
+			addAiMessage( 'ai', 'Hello! I can analyze your Rich Statistics data. Ask me anything — or pick a quick question above.' );
+		}
+
+		function updateMsgCount() {
+			if ( msgCountSpan ) {
+				msgCountSpan.textContent = chatHistory.length + ' message' + ( chatHistory.length !== 1 ? 's' : '' );
+			}
+		}
+		updateMsgCount();
+
+		// --- Insights toggle ---
+		if ( insightsToggle && insightsDiv ) {
+			insightsToggle.addEventListener( 'click', function () {
+				var hidden = insightsDiv.style.display === 'none';
+				insightsDiv.style.display = hidden ? '' : 'none';
+				if ( insightsChevron ) insightsChevron.textContent = hidden ? '▼' : '▶';
+			} );
+		}
+
+		// --- Fetch insights ---
+		var tools = [ 'overview', 'pages', 'audience', 'referrers', 'behavior' ];
 		Promise.all( tools.map( function ( tool ) {
 			return fetch( siteUrl + '/wp-json/rsa/v1/ai/tool', {
 				method: 'POST',
@@ -1362,7 +1911,6 @@
 				body: JSON.stringify( { tool: tool, params: { period: state.period, limit: 5 } } )
 			} ).then( function ( r ) { return r.json(); } );
 		} ) ).then( function ( results ) {
-			var insightsDiv = document.getElementById( 'rsa-ai-insights' );
 			if ( ! insightsDiv ) return;
 			var items = [];
 			results.forEach( function ( res ) {
@@ -1370,48 +1918,74 @@
 				var data = res.data;
 				if ( data.tool === 'overview' && data.data ) {
 					var o = data.data;
-			if ( o.pageviews > 0 ) items.push( fmt( o.pageviews ) + ' page views this period.' );
-				if ( o.sessions > 0 ) items.push( fmt( o.sessions ) + ' sessions, ' + o.bounce_rate + '% bounce rate.' );
+					if ( o.pageviews > 0 ) items.push( '<strong>' + fmt( o.pageviews ) + '</strong> pageviews' );
+					if ( o.sessions > 0 ) items.push( '<strong>' + fmt( o.sessions ) + '</strong> sessions, ' + o.bounce_rate + '% bounce' );
 				}
 				if ( data.tool === 'pages' && data.data && data.data.length ) {
 					var top = data.data[0];
-					items.push( 'Top page: <strong>' + esc( top.page ) + '</strong> (' + fmt( top.views ) + ' views).' );
+					items.push( 'Top page: <strong>' + esc( top.page ) + '</strong> (' + fmt( top.views ) + ')' );
 				}
 				if ( data.tool === 'referrers' && data.data && data.data.length ) {
-					items.push( 'Top referrer: <strong>' + esc( data.data[0].domain ) + '</strong>.' );
+					items.push( 'Top referrer: <strong>' + esc( data.data[0].domain ) + '</strong>' );
 				}
 				if ( data.tool === 'audience' && data.data ) {
 					var a = data.data;
 					if ( a.browser_labels && a.browser_labels.length ) {
-						items.push( 'Most used browser: <strong>' + esc( a.browser_labels[0].label ) + '</strong> (' + fmt( a.browser_labels[0].count ) + ').' );
+						items.push( 'Top browser: <strong>' + esc( a.browser_labels[0].label ) + '</strong> (' + fmt( a.browser_labels[0].count ) + ')' );
 					}
 				}
 				if ( data.tool === 'campaigns' && data.data && data.data.length ) {
-					items.push( 'Top campaign: <strong>' + esc( data.data[0].campaign || data.data[0].source ) + '</strong> (' + fmt( data.data[0].sessions ) + ' sessions).' );
+					items.push( 'Top campaign: <strong>' + esc( data.data[0].campaign || data.data[0].source ) + '</strong> (' + fmt( data.data[0].sessions ) + ')' );
 				}
 			} );
 			if ( items.length ) {
-				insightsDiv.innerHTML =
-					'<div style="background:#f0f7f4;border:1px solid #c8e6d9;border-radius:6px;padding:12px 16px;">' +
-					'<strong style="font-size:13px;">Key insights from your data:</strong>' +
-					'<ul style="margin:8px 0 0;padding:0 0 0 18px;font-size:13px;line-height:1.7;">' +
-					items.map( function ( i ) { return '<li>' + i + '</li>'; } ).join( '' ) +
-					'</ul></div>';
+				insightsDiv.innerHTML = items.map( function ( i ) {
+					return '<span style="display:inline-block;background:#fff;padding:4px 10px;border-radius:4px;border:1px solid #e9ecef;margin:3px;font-size:12px;">' + i + '</span>';
+				} ).join( '' );
+			} else {
+				insightsDiv.innerHTML = '<span style="color:#bbb;font-size:12px;">No data for this period.</span>';
 			}
-		} ).catch( function () {} );
+		} ).catch( function () {
+			if ( insightsDiv ) insightsDiv.innerHTML = '<span style="color:#bbb;font-size:12px;">Could not load snapshot.</span>';
+		} );
 
-		if ( ! hasAiProvider ) return;
+		if ( ! hasAiProvider || ! input || ! sendBtn ) return;
 
-		addAiMessage( 'ai', 'Hello! Ask me anything about your analytics data.' );
+		// --- Textarea auto-resize ---
+		function autoResize() {
+			input.style.height = 'auto';
+			input.style.height = Math.min( input.scrollHeight, 120 ) + 'px';
+		}
+		input.addEventListener( 'input', autoResize );
 
-		var input = document.getElementById( 'rsa-ai-input' );
-		var sendBtn = document.getElementById( 'rsa-ai-send' );
-		var micBtn  = document.getElementById( 'rsa-ai-mic' );
-		var stopBtn = document.getElementById( 'rsa-ai-stop-speech' );
-		var voiceStatus = document.getElementById( 'rsa-ai-voice-status' );
-		if ( ! input || ! sendBtn ) return;
+		// --- Quick action chips ---
+		var chipContainer = document.getElementById( 'rsa-ai-quick-actions' );
+		if ( chipContainer ) {
+			chipContainer.addEventListener( 'click', function ( e ) {
+				var chip = e.target.closest( '.rsa-ai-chip' );
+				if ( chip ) {
+					input.value = chip.getAttribute( 'data-q' );
+					autoResize();
+					doSend();
+				}
+			} );
+		}
 
-		// --- Voice input (SpeechRecognition) ---
+		// --- Clear chat ---
+		var clearBtn = document.getElementById( 'rsa-ai-clear-chat' );
+		if ( clearBtn ) {
+			clearBtn.addEventListener( 'click', function () {
+				if ( ! confirm( 'Clear this conversation?' ) ) return;
+				clearChatHistory();
+				chatHistory = [];
+				destroyCharts();
+				if ( messagesDiv ) messagesDiv.innerHTML = '';
+				addAiMessage( 'ai', 'Conversation cleared. How can I help?' );
+				updateMsgCount();
+			} );
+		}
+
+		// --- Voice input ---
 		var recognition = null;
 		var isListening = false;
 
@@ -1419,7 +1993,7 @@
 			if ( isListening ) return;
 			var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 			if ( ! SR ) {
-				if ( voiceStatus ) voiceStatus.textContent = 'Voice input not supported in this browser.';
+				if ( voiceStatus ) voiceStatus.textContent = 'Voice input not supported.';
 				return;
 			}
 			recognition = new SR();
@@ -1433,28 +2007,45 @@
 					transcript += e.results[i][0].transcript;
 					if ( e.results[i].isFinal ) {
 						input.value = transcript;
+						input.style.color = '';
+						autoResize();
 						doSend();
 					} else {
 						input.value = transcript;
 						input.style.color = '#888';
+						autoResize();
 					}
 				}
 			};
 			recognition.onend = function () {
 				isListening = false;
 				input.style.color = '';
-				if ( micBtn ) micBtn.style.borderColor = '#ccc';
+				if ( micBtn ) {
+					micBtn.style.borderColor = '#ddd';
+					micBtn.style.background = '#fff';
+					micBtn.textContent = '🎤';
+				}
+				input.placeholder = 'Ask about your analytics…';
 			};
 			recognition.onerror = function ( e ) {
 				isListening = false;
 				input.style.color = '';
-				if ( micBtn ) micBtn.style.borderColor = '#ccc';
+				if ( micBtn ) {
+					micBtn.style.borderColor = '#ddd';
+					micBtn.style.background = '#fff';
+					micBtn.textContent = '🎤';
+				}
 				if ( voiceStatus ) voiceStatus.textContent = 'Mic error: ' + e.error;
 			};
 
 			isListening = true;
-			if ( micBtn ) micBtn.style.borderColor = '#e74c3c';
-			input.placeholder = 'Listening...';
+			if ( micBtn ) {
+				micBtn.style.borderColor = '#e74c3c';
+				micBtn.style.background = '#fdecea';
+				micBtn.textContent = '⏹';
+			}
+			input.placeholder = 'Listening… speak now';
+			if ( voiceStatus ) voiceStatus.textContent = 'Listening…';
 			recognition.start();
 		}
 
@@ -1463,23 +2054,27 @@
 				if ( isListening ) {
 					if ( recognition ) { recognition.stop(); isListening = false; }
 					input.style.color = '';
-					micBtn.style.borderColor = '#ccc';
-					input.placeholder = 'Ask about your analytics...';
+					micBtn.style.borderColor = '#ddd';
+					micBtn.style.background = '#fff';
+					micBtn.textContent = '🎤';
+					input.placeholder = 'Ask about your analytics…';
+					if ( voiceStatus ) voiceStatus.textContent = '';
 				} else {
 					startListening();
 				}
 			} );
 		}
 
-		// --- Voice output (speechSynthesis) ---
+		// --- Voice output ---
 		function speakText( text ) {
 			if ( ! ap.voiceOutput || ! supportsTTS ) return;
 			window.speechSynthesis.cancel();
-			var utterance = new SpeechSynthesisUtterance( text.replace( /<[^>]+>/g, '' ) );
+			var clean = text.replace( /<[^>]+>/g, ' ' ).replace( /\s+/g, ' ' ).trim();
+			var utterance = new SpeechSynthesisUtterance( clean );
 			utterance.lang = ap.voiceLang || 'en-US';
 			utterance.rate  = ap.voiceSpeed || 1.0;
 			if ( stopBtn ) stopBtn.hidden = false;
-			if ( voiceStatus ) voiceStatus.textContent = 'Speaking...';
+			if ( voiceStatus ) voiceStatus.textContent = 'Speaking…';
 			utterance.onend = function () {
 				if ( stopBtn ) stopBtn.hidden = true;
 				if ( voiceStatus ) voiceStatus.textContent = '';
@@ -1491,12 +2086,28 @@
 			window.speechSynthesis.speak( utterance );
 		}
 
+		// Listen for read-aloud requests from message action buttons
+		document.addEventListener( 'rsa-speak-text', function ( e ) {
+			if ( e.detail && e.detail.text ) {
+				speakText( e.detail.text );
+			}
+		} );
+
 		if ( stopBtn ) {
 			stopBtn.addEventListener( 'click', function () {
 				window.speechSynthesis.cancel();
 				stopBtn.hidden = true;
 				if ( voiceStatus ) voiceStatus.textContent = '';
 			} );
+		}
+
+		// --- Typing indicator ---
+		function showTyping() {
+			if ( typingDiv ) typingDiv.style.display = 'block';
+			if ( messagesDiv ) messagesDiv.scrollTop = messagesDiv.scrollHeight;
+		}
+		function hideTyping() {
+			if ( typingDiv ) typingDiv.style.display = 'none';
 		}
 
 		// --- Send message ---
@@ -1507,10 +2118,15 @@
 			if ( ! msg ) return;
 			var wasVoice = input.style.color === 'rgb(136, 136, 136)';
 			input.style.color = '';
-			addAiMessage( 'user', msg );
 			input.value = '';
+			input.style.height = 'auto';
+			addAiMessage( 'user', msg );
+			chatHistory.push( { role: 'user', text: msg } );
+			saveChatHistory( chatHistory );
+			updateMsgCount();
 			sendBtn.disabled = true;
-			sendBtn.textContent = '...';
+			sendBtn.style.opacity = '0.6';
+			showTyping();
 			_speakNext = ap.autoSpeak && ! wasVoice;
 
 			var toolsToFetch = [ 'overview', 'pages', 'audience', 'referrers', 'behavior' ];
@@ -1529,16 +2145,20 @@
 					}
 				} );
 
-				var systemPrompt = 'You are a privacy-first analytics assistant. Answer based on the provided aggregate data only. Never invent numbers. Be concise.' +
-					' When the data would benefit from visualization, include a JSON chart block like:\n```chart\n{"type":"bar","labels":["A","B"],"datasets":[{"label":"Views","data":[10,20]}]}\n```\n' +
-					'Supported types: bar, line, doughnut. Always include labels and datasets array.';
+				var systemPrompt = 'You are a privacy-first analytics assistant. Answer based ONLY on the provided data. Never invent numbers. Be concise but helpful.\n\n' +
+					'When a chart would help, output a JSON chart block EXACTLY like this (no extra text inside the block):\n' +
+					'```chart\n{"type":"bar","labels":["A","B"],"datasets":[{"label":"Views","data":[10,20]}]}\n```\n' +
+					'Types: bar, line, doughnut. Always include labels and datasets array.\n\n' +
+					'Format your response using markdown: **bold**, *italic*, `code`, and lists.\n\n' +
+					'If asked for a specific chart (e.g. "pageviews chart"), generate the chart from the data and include it.';
+
 				var body = {
 					model: ap.model || 'gpt-4o-mini',
 					messages: [
 						{ role: 'system', content: systemPrompt + '\n\nData:\n' + JSON.stringify( contextData, null, 2 ) },
 						{ role: 'user', content: msg }
 					],
-					max_tokens: 500
+					max_tokens: 800
 				};
 				var llmHeaders = { 'Content-Type': 'application/json' };
 				if ( ap.apiKey ) {
@@ -1551,100 +2171,179 @@
 				} );
 			} ).then( function ( r ) { return r.json(); } )
 			.then( function ( llmData ) {
+				hideTyping();
 				sendBtn.disabled = false;
-				sendBtn.textContent = 'Send';
+				sendBtn.style.opacity = '1';
 				var answer = ( llmData.choices && llmData.choices[0] && llmData.choices[0].message && llmData.choices[0].message.content )
 					|| ( llmData.error && llmData.error.message )
 					|| 'Unable to generate a response. Check your AI provider settings.';
 				addAiMessage( 'ai', answer );
+				chatHistory.push( { role: 'ai', text: answer } );
+				saveChatHistory( chatHistory );
+				updateMsgCount();
 				if ( _speakNext ) speakText( answer );
 			} )
 			.catch( function () {
+				hideTyping();
 				sendBtn.disabled = false;
-				sendBtn.textContent = 'Send';
-				addAiMessage( 'ai', 'Connection error. Check your AI provider endpoint.' );
+				sendBtn.style.opacity = '1';
+				var errText = 'Connection error. Check your AI provider endpoint and network.';
+				addAiMessage( 'ai', errText );
+				chatHistory.push( { role: 'ai', text: errText } );
+				saveChatHistory( chatHistory );
+				updateMsgCount();
 			} );
 		}
 
 		sendBtn.addEventListener( 'click', doSend );
 		input.addEventListener( 'keydown', function ( e ) {
-			if ( e.key === 'Enter' ) { e.preventDefault(); doSend(); }
+			if ( e.key === 'Enter' && ! e.shiftKey ) {
+				e.preventDefault();
+				doSend();
+			}
 		} );
 
-		setTimeout( function () { input.focus(); }, 200 );
+		setTimeout( function () { if ( input ) input.focus(); }, 200 );
 	}
 
-	function addAiMessage( who, text ) {
+	function addAiMessage( who, text, isHistory ) {
 		var div = document.getElementById( 'rsa-ai-messages' );
 		if ( ! div ) return;
-		var msg = document.createElement( 'div' );
-		msg.style.cssText = 'margin-bottom:12px;padding:10px 14px;border-radius:8px;font-size:13px;line-height:1.5;' +
-			( who === 'user'
-				? 'background:#e3f2fd;margin-left:20%;border:1px solid #90caf9;'
-				: 'background:#fff;margin-right:20%;border:1px solid #e0e0e0;box-shadow:0 1px 2px rgba(0,0,0,0.05);' );
 
-		var chartMatch = text.match( /```chart\n([\s\S]*?)\n```/ );
-		var displayText = chartMatch ? text.replace( /```chart\n[\s\S]*?\n```/, '' ).trim() : text;
+		var wrapper = document.createElement( 'div' );
+		wrapper.style.cssText = 'margin-bottom:14px;display:flex;gap:10px;' + ( who === 'user' ? 'flex-direction:row-reverse;' : '' );
+
+		// Avatar
+		var avatar = document.createElement( 'div' );
+		avatar.style.cssText = 'width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;flex-shrink:0;margin-top:2px;' +
+			( who === 'user' ? 'background:#2e6f8e;color:#fff;' : 'background:#e9ecef;color:#555;' );
+		avatar.textContent = who === 'user' ? 'You' : '🤖';
+		wrapper.appendChild( avatar );
+
+		// Message bubble
+		var bubble = document.createElement( 'div' );
+		bubble.style.cssText = 'max-width:75%;padding:10px 14px;border-radius:12px;font-size:13px;line-height:1.6;' +
+			( who === 'user'
+				? 'background:#e3f2fd;border:1px solid #bbdefb;color:#1a5276;'
+				: 'background:#fff;border:1px solid #e9ecef;color:#333;box-shadow:0 1px 3px rgba(0,0,0,0.04);' );
+
+		// Parse markdown
+		var chartRegex = /```chart\n([\s\S]*?)\n```/g;
+		var charts = [];
+		var chartMatch;
+		while ( ( chartMatch = chartRegex.exec( text ) ) !== null ) {
+			charts.push( chartMatch[1] );
+		}
+		var displayText = text.replace( /```chart\n[\s\S]*?\n```/g, '' ).trim();
 
 		var contentDiv = document.createElement( 'div' );
-		contentDiv.innerHTML = esc( displayText ).replace( /\n/g, '<br>' );
-		msg.appendChild( contentDiv );
+		contentDiv.innerHTML = parseAiMarkdown( displayText );
+		bubble.appendChild( contentDiv );
 
-		if ( chartMatch ) {
-			try {
-				var chartData = JSON.parse( chartMatch[1] );
-				var canvasId = 'c-ai-' + Date.now() + '-' + Math.random().toString( 36 ).slice( 2, 6 );
-				var chartWrap = document.createElement( 'div' );
-				chartWrap.style.cssText = 'margin-top:10px;height:220px;';
-				var canvas = document.createElement( 'canvas' );
-				canvas.id = canvasId;
-				chartWrap.appendChild( canvas );
-				msg.appendChild( chartWrap );
+		// Render charts
+		if ( charts.length ) {
+			charts.forEach( function ( chartJson, idx ) {
+				try {
+					var chartData = JSON.parse( chartJson );
+					var canvasId = 'c-ai-' + Date.now() + '-' + idx + '-' + Math.random().toString( 36 ).slice( 2, 6 );
+					var chartWrap = document.createElement( 'div' );
+					chartWrap.style.cssText = 'margin-top:10px;height:200px;background:#fafafa;border-radius:6px;padding:8px;border:1px solid #f0f0f0;';
+					var canvas = document.createElement( 'canvas' );
+					canvas.id = canvasId;
+					chartWrap.appendChild( canvas );
+					bubble.appendChild( chartWrap );
 
-				setTimeout( function () {
-					var el = document.getElementById( canvasId );
-					if ( ! el ) return;
-					var cfg = {
-						type: chartData.type === 'line' ? 'line' : chartData.type === 'doughnut' ? 'doughnut' : 'bar',
-						data: {
-							labels: chartData.labels || [],
-							datasets: ( chartData.datasets || [] ).map( function ( ds, i ) {
-								var color = PALETTE[ i % PALETTE.length ];
-								var dsCfg = {
-									label: ds.label || '',
-									data: ds.data || [],
-									backgroundColor: chartData.type === 'line' ? color + '33' : color + 'cc',
-									borderColor: color,
-									borderWidth: 1,
-								};
-								if ( chartData.type === 'line' ) {
-									dsCfg.fill = true;
-									dsCfg.tension = 0.3;
-									dsCfg.pointRadius = 2;
-								}
-								return dsCfg;
-							} ),
-						},
-						options: {
-							responsive: true,
-							maintainAspectRatio: false,
-							plugins: {
-								legend: { display: chartData.type === 'doughnut' ? { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } : { display: ( chartData.datasets || [] ).length > 1 } },
-								tooltip: { mode: 'index', intersect: false },
+					setTimeout( function () {
+						var el = document.getElementById( canvasId );
+						if ( ! el || typeof Chart === 'undefined' ) return;
+						var type = chartData.type === 'line' ? 'line' : chartData.type === 'doughnut' ? 'doughnut' : 'bar';
+						var cfg = {
+							type: type,
+							data: {
+								labels: chartData.labels || [],
+								datasets: ( chartData.datasets || [] ).map( function ( ds, i ) {
+									var color = PALETTE[ i % PALETTE.length ];
+									var dsCfg = {
+										label: ds.label || '',
+										data: ds.data || [],
+										backgroundColor: type === 'line' ? color + '33' : color + 'cc',
+										borderColor: color,
+										borderWidth: 1,
+									};
+									if ( type === 'line' ) {
+										dsCfg.fill = true;
+										dsCfg.tension = 0.3;
+										dsCfg.pointRadius = 3;
+										dsCfg.pointBackgroundColor = color;
+									}
+									return dsCfg;
+								} ),
 							},
-							scales: chartData.type === 'doughnut' ? {} : {
-								y: { beginAtZero: true, ticks: { precision: 0 } },
-								x: chartData.type === 'bar' ? { ticks: { font: { size: 11 } } } : {},
+							options: {
+								responsive: true,
+								maintainAspectRatio: false,
+								plugins: {
+									legend: {
+										display: type === 'doughnut' || ( chartData.datasets || [] ).length > 1,
+										position: 'bottom',
+										labels: { boxWidth: 10, font: { size: 11 }, padding: 10 }
+									},
+									tooltip: { mode: 'index', intersect: false, backgroundColor: 'rgba(0,0,0,0.8)', padding: 8, titleFont: { size: 12 }, bodyFont: { size: 11 } },
+								},
+								scales: type === 'doughnut' ? {} : {
+									y: { beginAtZero: true, ticks: { precision: 0, font: { size: 11 } }, grid: { color: '#f0f0f0' } },
+									x: { ticks: { font: { size: 11 }, maxRotation: 45 }, grid: { display: false } },
+								},
+								animation: { duration: 600 },
 							},
-						},
-					};
-					state.charts[ canvasId ] = new Chart( el, cfg );
-				}, 50 );
-			} catch ( _ ) {}
+						};
+						if ( state.charts[ canvasId ] ) {
+							state.charts[ canvasId ].destroy();
+						}
+						state.charts[ canvasId ] = new Chart( el, cfg );
+					}, 50 );
+				} catch ( _ ) {}
+			} );
 		}
 
-		div.appendChild( msg );
-		div.scrollTop = div.scrollHeight;
+		// Action buttons for AI messages
+		if ( who === 'ai' && ! isHistory ) {
+			var actionsDiv = document.createElement( 'div' );
+			actionsDiv.style.cssText = 'margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;';
+
+			var copyBtn = document.createElement( 'button' );
+			copyBtn.textContent = 'Copy';
+			copyBtn.style.cssText = 'padding:3px 10px;border:1px solid #e9ecef;border-radius:4px;background:#fff;cursor:pointer;font-size:11px;color:#666;';
+			copyBtn.addEventListener( 'click', function () {
+				var plain = text.replace( /```chart\n[\s\S]*?\n```/g, '[Chart]' ).trim();
+				navigator.clipboard.writeText( plain ).then( function () {
+					copyBtn.textContent = 'Copied!';
+					setTimeout( function () { copyBtn.textContent = 'Copy'; }, 1500 );
+				} );
+			} );
+			actionsDiv.appendChild( copyBtn );
+
+			var speakBtn = document.createElement( 'button' );
+			speakBtn.textContent = '🔊 Read';
+			speakBtn.style.cssText = 'padding:3px 10px;border:1px solid #e9ecef;border-radius:4px;background:#fff;cursor:pointer;font-size:11px;color:#666;';
+			speakBtn.addEventListener( 'click', function () {
+				var plain = text.replace( /```chart\n[\s\S]*?\n```/g, 'Chart shown.' ).trim();
+				var event = new CustomEvent( 'rsa-speak-text', { detail: { text: plain } } );
+				document.dispatchEvent( event );
+			} );
+			actionsDiv.appendChild( speakBtn );
+
+			bubble.appendChild( actionsDiv );
+		}
+
+		wrapper.appendChild( bubble );
+		div.appendChild( wrapper );
+
+		// Auto-scroll only if near bottom
+		var isNearBottom = div.scrollHeight - div.scrollTop - div.clientHeight < 100;
+		if ( isNearBottom || ! isHistory ) {
+			div.scrollTop = div.scrollHeight;
+		}
 	}
 
 	// -----------------------------------------------------------------------
@@ -2796,10 +3495,8 @@
 			}
 
 			var funnel       = data.funnel              || { views: 0, cart: 0, orders: 0 };
-			var revenueByDay = data.revenue_by_day      || [];
 			var topViewed    = data.top_products_viewed || [];
 			var topCart      = data.top_products_cart   || [];
-			var revenue      = typeof data.revenue_total === 'number' ? data.revenue_total : 0;
 
 			var viewedRows = topViewed.map( function ( p, i ) {
 				return '<tr><td>' + ( i + 1 ) + '</td><td>' + esc( truncate( p.product_name, 40 ) ) + '</td><td>' + fmt( p.views ) + '</td></tr>';
@@ -2822,23 +3519,14 @@
 
 			container.innerHTML =
 				tmplKpiGrid( [
-					{ label: 'Product Views', value: fmt( funnel.views )           },
-					{ label: 'Add to Cart',   value: fmt( funnel.cart )            },
-					{ label: 'Orders',        value: fmt( funnel.orders )          },
-					{ label: 'Revenue',       value: '$' + revenue.toFixed( 2 )   },
+					{ label: 'Product Views', value: fmt( funnel.views ) },
+					{ label: 'Add to Cart',   value: fmt( funnel.cart )  },
+					{ label: 'Orders',        value: fmt( funnel.orders ) },
 				] ) +
-				'<div class="rsa-grid-2" style="margin-top:20px">' +
-					'<div class="rsa-table-card"><h3>Conversion Funnel</h3><div class="rsa-table-wrap"><table class="rsa-table">' +
-						'<thead><tr><th>Stage</th><th>Count</th><th>Conversion</th></tr></thead>' +
-						'<tbody>' + funnelRows.join( '' ) + '</tbody>' +
-					'</table></div></div>' +
-					'<div class="rsa-table-card"><h3>Revenue Over Time</h3>' +
-						( revenueByDay.length
-							? '<div class="rsa-chart-wrap"><canvas id="c-wc-revenue"></canvas></div>'
-							: '<p class="rsa-field-hint">No order data in the selected period.</p>'
-						) +
-					'</div>' +
-				'</div>' +
+				'<div class="rsa-table-card" style="margin-top:20px"><h3>Conversion Funnel</h3><div class="rsa-table-wrap"><table class="rsa-table">' +
+					'<thead><tr><th>Stage</th><th>Count</th><th>Conversion</th></tr></thead>' +
+					'<tbody>' + funnelRows.join( '' ) + '</tbody>' +
+				'</table></div></div>' +
 				'<div class="rsa-grid-2" style="margin-top:20px">' +
 					'<div class="rsa-table-card"><h3>Top Products &mdash; Views</h3><div class="rsa-table-wrap"><table class="rsa-table">' +
 						'<thead><tr><th>#</th><th>Product</th><th>Views</th></tr></thead>' +
@@ -2851,14 +3539,6 @@
 				'</div>';
 
 			setLoading( false );
-
-			if ( revenueByDay.length ) {
-				drawBar( 'c-wc-revenue',
-					revenueByDay.map( function ( d ) { return d.day; } ),
-					revenueByDay.map( function ( d ) { return parseFloat( d.revenue ); } ),
-					'Revenue ($)'
-				);
-			}
 		} ).catch( function ( err ) { handleApiError( err, container ); } );
 	}
 
@@ -2875,10 +3555,10 @@
 				'<div class="rsa-card-header"><strong>Linux</strong></div>' +
 				'<div style="padding:16px;">' +
 					'<p class="rsa-install-subtitle">Install via APT (recommended)</p>' +
-					'<pre class="rsa-install-code">curl -fsSL https://app.richstatistics.com/apt/public.gpg \\\n    | sudo gpg --batch --yes --dearmor -o /usr/share/keyrings/rich-statistics.gpg\n\necho "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/rich-statistics.gpg] \\\n    https://app.richstatistics.com/apt stable main" \\\n    | sudo tee /etc/apt/sources.list.d/rich-statistics.list\n\nsudo apt update &amp;&amp; sudo apt install rich-statistics</pre>' +
+					'<pre class="rsa-install-code">curl -fsSL https://apt.richardkentgates.com/gcm-repo-key.gpg \\\n    | sudo gpg --batch --yes --dearmor -o /usr/share/keyrings/gcm-archive-keyring.gpg\n\necho "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gcm-archive-keyring.gpg] \\\n    https://apt.richardkentgates.com stable main" \\\n    | sudo tee /etc/apt/sources.list.d/rich-statistics.list\n\nsudo apt update &amp;&amp; sudo apt install rich-statistics</pre>' +
 					'<p class="rsa-install-subtitle">Or download .deb directly</p>' +
-					'<a class="rsa-linux-arch-link rsa-install-deb-link" href="https://app.richstatistics.com/dist/rich-statistics-linux-amd64.deb">x86-64</a>' +
-					'<a class="rsa-linux-arch-link rsa-install-deb-link" href="https://app.richstatistics.com/dist/rich-statistics-linux-arm64.deb">ARM64</a>' +
+					'<a class="rsa-linux-arch-link rsa-install-deb-link" href="https://github.com/richardkentgates/rich-statistics/releases/latest/download/rich-statistics-linux-amd64.deb">x86-64</a>' +
+					'<a class="rsa-linux-arch-link rsa-install-deb-link" href="https://github.com/richardkentgates/rich-statistics/releases/latest/download/rich-statistics-linux-arm64.deb">ARM64</a>' +
 				'</div>' +
 			'</div>' +
 
@@ -2886,7 +3566,7 @@
 				'<div class="rsa-card-header"><strong>Windows</strong></div>' +
 				'<div style="padding:16px;">' +
 					'<p class="rsa-install-subtitle">Download installer (.exe)</p>' +
-					'<p style="margin-bottom:8px"><a class="rsa-install-deb-link" href="https://app.richstatistics.com/dist/rich-statistics-windows.exe" style="display:inline-block;padding:8px 16px;background:#4a90b8;color:#fff;border-radius:6px;text-decoration:none;font-size:14px">Download Windows .exe</a></p>' +
+					'<p style="margin-bottom:8px"><a class="rsa-install-deb-link" href="https://github.com/richardkentgates/rich-statistics/releases/latest/download/rich-statistics-windows.exe" style="display:inline-block;padding:8px 16px;background:#4a90b8;color:#fff;border-radius:6px;text-decoration:none;font-size:14px">Download Windows .exe</a></p>' +
 				'</div>' +
 			'</div>' +
 
@@ -2934,6 +3614,135 @@
 		}
 	};
 
+	/** Fallback model lists when discovery fails. */
+	var fallbackModels = {
+		openai:   ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'gpt-3.5-turbo'],
+		ollama:   ['llama3.2', 'llama3.1', 'llama3', 'mistral', 'qwen2.5'],
+		lmstudio: [],
+		llamacpp: [],
+		custom:   []
+	};
+
+	/** Derive a /models or /api/tags URL from the chat-completions endpoint. */
+	function getModelsUrl( endpoint ) {
+		if ( ! endpoint ) return '';
+		// Ollama native API
+		if ( endpoint.indexOf( ':11434' ) !== -1 ) {
+			try {
+				var url = new URL( endpoint );
+				return url.protocol + '//' + url.host + '/api/tags';
+			} catch ( _ ) {}
+		}
+		// OpenAI-compatible /v1/models
+		try {
+			var url = new URL( endpoint );
+			var path = url.pathname;
+			if ( path.indexOf( '/chat/completions' ) !== -1 ) {
+				url.pathname = path.replace( '/chat/completions', '/models' );
+			} else if ( path.indexOf( '/completions' ) !== -1 ) {
+				url.pathname = path.replace( '/completions', '/models' );
+			} else {
+				url.pathname = '/v1/models';
+			}
+			return url.toString();
+		} catch ( _ ) {
+			return '';
+		}
+	}
+
+	/** Query the endpoint for available models. */
+	function fetchAvailableModels( endpoint, providerKey, apiKey ) {
+		if ( providerKey === 'ollama' && isTauri() && window.__TAURI__ ) {
+			return tauriDetectLocal( endpoint ).catch( function () { return []; } );
+		}
+		var url = getModelsUrl( endpoint );
+		if ( ! url ) return Promise.resolve( [] );
+
+		var headers = {};
+		if ( apiKey ) headers['Authorization'] = 'Bearer ' + apiKey;
+
+		return fetch( url, { method: 'GET', headers: headers } )
+			.then( function ( res ) {
+				if ( ! res.ok ) throw new Error( 'HTTP ' + res.status );
+				return res.json();
+			} )
+			.then( function ( data ) {
+				var models = [];
+				if ( Array.isArray( data.models ) ) {
+					models = data.models.map( function ( m ) { return m.name || m.model || ''; } );
+				} else if ( Array.isArray( data.data ) ) {
+					models = data.data.map( function ( m ) { return m.id || ''; } );
+				}
+				return models.filter( function ( m ) { return m; } );
+			} )
+			.catch( function () { return []; } );
+	}
+
+	/** Populate the model <select> with fetched options. */
+	function populateModelSelect( models, currentModel, providerKey ) {
+		var select = document.getElementById( 'rsa-ai-model' );
+		var customRow = document.getElementById( 'rsa-ai-model-custom-row' );
+		if ( ! select ) return;
+
+		var opts = [];
+		var seen = {};
+
+		function addOpt( value, label, selected ) {
+			if ( seen[ value ] ) return;
+			seen[ value ] = true;
+			opts.push( '<option value="' + esc( value ) + '"' + ( selected ? ' selected' : '' ) + '>' + esc( label ) + '</option>' );
+		}
+
+		if ( currentModel && currentModel !== '__custom__' ) {
+			addOpt( currentModel, currentModel + ' (current)', true );
+		}
+
+		models.forEach( function ( m ) { addOpt( m, m, false ); } );
+
+		var fallbacks = fallbackModels[ providerKey ] || [];
+		fallbacks.forEach( function ( m ) { addOpt( m, m, false ); } );
+
+		addOpt( '__custom__', 'Custom model…', false );
+
+		select.innerHTML = opts.join( '' );
+
+		if ( customRow ) {
+			customRow.style.display = select.value === '__custom__' ? '' : 'none';
+		}
+	}
+
+	/** Refresh button handler. */
+	function onRefreshModels() {
+		var endpoint = document.getElementById( 'rsa-ai-endpoint' ).value.trim();
+		var providerKey = document.getElementById( 'rsa-ai-provider' ).value;
+		var apiKey = document.getElementById( 'rsa-ai-key' ).value.trim();
+		var select = document.getElementById( 'rsa-ai-model' );
+		var status = document.getElementById( 'rsa-ai-model-status' );
+		var currentModel = select ? select.value : '';
+		if ( currentModel === '__custom__' ) {
+			var customInput = document.getElementById( 'rsa-ai-model-custom' );
+			currentModel = customInput ? customInput.value.trim() : '';
+		}
+
+		if ( status ) {
+			status.textContent = 'Fetching models…';
+			status.style.color = '#888';
+		}
+
+		fetchAvailableModels( endpoint, providerKey, apiKey ).then( function ( models ) {
+			populateModelSelect( models, currentModel, providerKey );
+			if ( status ) {
+				if ( models.length ) {
+					status.textContent = models.length + ' model' + ( models.length > 1 ? 's' : '' ) + ' found';
+					status.style.color = '#065f46';
+				} else {
+					status.textContent = 'No models discovered. Using defaults.';
+					status.style.color = '#888';
+				}
+			}
+		} );
+	}
+
 	/** Tauri: auto-find and start local provider, return models list. */
 	function tauriDetectLocal( endpoint ) {
 		if ( ! isTauri() || ! window.__TAURI__ ) return Promise.reject();
@@ -2952,7 +3761,6 @@
 	function applyProviderPreset( providerKey ) {
 		var preset = providerPresets[ providerKey ] || providerPresets.custom;
 		var epField = document.getElementById( 'rsa-ai-endpoint' );
-		var modelField = document.getElementById( 'rsa-ai-model' );
 		var keyRow = document.getElementById( 'rsa-ai-key-row' );
 		var keyField = document.getElementById( 'rsa-ai-key' );
 		var tauriRow = document.getElementById( 'rsa-ai-tauri-row' );
@@ -2963,9 +3771,6 @@
 			epField.readOnly = providerKey !== 'custom';
 			epField.style.background = providerKey === 'custom' ? '#fff' : '#f5f5f5';
 		}
-		if ( modelField && preset.defaultModel ) {
-			modelField.placeholder = 'e.g. ' + preset.defaultModel;
-		}
 		if ( keyRow ) keyRow.style.display = preset.needsKey ? '' : 'none';
 		if ( keyField && ! preset.needsKey ) keyField.value = '';
 
@@ -2975,6 +3780,18 @@
 			if ( tauriStatus ) tauriStatus.textContent = '';
 		} else if ( tauriRow ) {
 			tauriRow.style.display = 'none';
+		}
+
+		// Populate model dropdown for presets with known endpoints
+		if ( providerKey !== 'custom' ) {
+			setTimeout( function () { onRefreshModels(); }, 0 );
+		} else {
+			var select = document.getElementById( 'rsa-ai-model' );
+			if ( select ) {
+				select.innerHTML = '<option value="">Select a model…</option><option value="__custom__">Custom model…</option>';
+			}
+			var customRow = document.getElementById( 'rsa-ai-model-custom-row' );
+			if ( customRow ) customRow.style.display = 'none';
 		}
 	}
 
@@ -2991,8 +3808,8 @@
 			if ( models && models.length ) {
 				status.textContent = 'Found ' + models.length + ' model' + ( models.length > 1 ? 's' : '' ) + ': ' + models.join( ', ' );
 				status.style.color = '#065f46';
-				var modelField = document.getElementById( 'rsa-ai-model' );
-				if ( modelField && ! modelField.value ) modelField.value = models[0];
+				var currentModel = document.getElementById( 'rsa-ai-model' ).value || '';
+				populateModelSelect( models, currentModel, 'ollama' );
 			} else {
 				status.innerHTML = 'Ollama is running but no models found. <a href="#" id="rsa-ai-pull-link">Pull a model</a>';
 				status.style.color = '#991b1b';
@@ -3023,7 +3840,7 @@
 		container.innerHTML =
 			'<div style="max-width:800px;margin:0 auto;padding:0 16px;">' +
 			'<h2 style="font-size:20px;margin-bottom:8px;">AI Assistant Provider</h2>' +
-			'<p style="color:#888;font-size:13px;margin-bottom:24px;">Configure which LLM the AI assistant uses. Pick a provider, then type the model name.</p>' +
+			'<p style="color:#888;font-size:13px;margin-bottom:24px;">Configure which LLM the AI assistant uses. Pick a provider, then choose a model from the dropdown (or enter a custom name).</p>' +
 
 			'<div class="rsa-card" style="margin-bottom:16px;">' +
 				'<div class="rsa-card-header"><strong>Provider</strong></div>' +
@@ -3062,12 +3879,23 @@
 							' placeholder="sk-...">' +
 					'</div>' +
 
-					// Model (always a text input)
+					// Model (dropdown with refresh)
 					'<div class="rsa-form-row">' +
 						'<label class="rsa-filter-label" for="rsa-ai-model">Model</label>' +
-						'<input type="text" id="rsa-ai-model" style="width:100%;padding:8px;border:1px solid #ddd;border-radius:4px;font-size:14px;box-sizing:border-box;"' +
-							' value="' + esc( currentModel ) + '"' +
-							' placeholder="' + ( providerPresets[ inferredProvider ].defaultModel || 'gpt-4o-mini' ) + '">' +
+						'<div style="display:flex;gap:8px;align-items:center;">' +
+							'<select id="rsa-ai-model" style="flex:1;padding:8px;border:1px solid #ddd;border-radius:4px;font-size:14px;box-sizing:border-box;">' +
+								'<option value="">Select a model…</option>' +
+								( currentModel ? '<option value="' + esc( currentModel ) + '" selected>' + esc( currentModel ) + '</option>' : '' ) +
+								'<option value="__custom__">Custom model…</option>' +
+							'</select>' +
+							'<button type="button" id="rsa-ai-refresh-models" class="rsa-btn rsa-btn-ghost" style="padding:6px 12px;font-size:12px;white-space:nowrap;">↻ Refresh</button>' +
+						'</div>' +
+						'<span id="rsa-ai-model-status" style="font-size:12px;color:#888;margin-top:4px;display:block;"></span>' +
+					'</div>' +
+					'<div class="rsa-form-row" id="rsa-ai-model-custom-row" style="display:none;">' +
+						'<label class="rsa-filter-label" for="rsa-ai-model-custom">Custom Model Name</label>' +
+						'<input type="text" id="rsa-ai-model-custom" style="width:100%;padding:8px;border:1px solid #ddd;border-radius:4px;font-size:14px;box-sizing:border-box;"' +
+							' placeholder="e.g. ' + esc( providerPresets[ inferredProvider ].defaultModel || 'gpt-4o-mini' ) + '">' +
 					'</div>' +
 
 					// Tauri-specific: local detection (hidden in browser)
@@ -3128,6 +3956,11 @@
 			'</div>';
 
 		setLoading( false );
+
+		// Auto-populate model list for known providers
+		if ( inferredProvider !== 'custom' ) {
+			setTimeout( function () { onRefreshModels(); }, 0 );
+		}
 	}
 
 
@@ -3244,7 +4077,7 @@
 		setLoading( false );
 		if ( err.message === 'auth' ) {
 			// Show the login screen so the user can re-authenticate, but keep
-			// saved sites intact — a stale nonce or transient 401 must not
+			// saved sites intact — a transient 401 must not
 			// permanently destroy the stored site list.
 			showLogin();
 			return;
@@ -3429,7 +4262,9 @@
 			.replace( /&/g, '&amp;' )
 			.replace( /</g, '&lt;' )
 			.replace( />/g, '&gt;' )
-			.replace( /"/g, '&quot;' );
+			.replace( /"/g, '&quot;' )
+			.replace( /'/g, '&#39;' )
+			.replace( /`/g, '&#96;' );
 	}
 
 	function truncate( str, len ) {
