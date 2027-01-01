@@ -2,7 +2,6 @@
 /**
  * Premium: Click Tracking template.
  *
- *
  * @package RichStatistics
  *
  * @license GPL-3.0-or-later

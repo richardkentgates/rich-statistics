@@ -3,7 +3,6 @@
  * Premium: Heatmap template.
  * Dark canvas heatmap with hotspot tooltips and click-element table — no iframe.
  *
- *
  * @package RichStatistics
  *
  * @license GPL-3.0-or-later

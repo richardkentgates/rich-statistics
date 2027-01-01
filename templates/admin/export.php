@@ -2,7 +2,6 @@
 /**
  * Premium: Export — download stats as CSV.
  *
- *
  * @package RichStatistics
  *
  * @license GPL-3.0-or-later
