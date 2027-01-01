@@ -4,7 +4,7 @@
   "version": "2.4.27",
   "identifier": "com.richardkentgates.rich-statistics",
   "build": {
-    "frontendDist": "../docs/app"
+    "frontendDist": "../docs"
   },
   "app": {
     "windows": [
@@ -28,7 +28,7 @@
       "nsis"
     ],
     "icon": [
-      "../docs/app/icons/icon-512.png"
+      "../docs/icons/icon-512.png"
     ],
     "linux": {
       "deb": {
