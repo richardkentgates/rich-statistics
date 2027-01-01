@@ -35,9 +35,7 @@ jobs:
 
       - name: Verify PHP syntax
         run: |
-          find . -name "*.php" \
-            -not -path "./vendor/freemius/languages/*" \
-            -exec php -l {} +
+          find . -name "*.php" -exec php -l {} +
 
       - name: Install Composer dependencies
         run: composer install --prefer-dist --no-interaction --no-progress

@@ -29,32 +29,27 @@ Start here: [`../AGENTS.md`](../AGENTS.md) — Development guidelines with CI/CD
 
 ---
 
-## 🔥 What's Working (May 2026)
+## 🔥 Current State (2027-01-01)
 
-### ✅ Freemius Integration
-- **Official PHP SDK** replacing unreliable `buttonizer/freemius-deploy`
-- **Smart upload logic** — checks if version exists, skips re-upload, updates release_mode
-- **Release modes:**
-  - `beta` — Test branch builds (opt-in beta testers)
-  - `released` — Stable tags (public to all license holders)
-- **Deploy script:** `bin/deploy-freemius.php` (fully documented in CI-CD-COMPLETE.md)
+### ✅ Open Source (GPL-3.0)
+- **Freemius integration removed entirely** — all features free, no licence gating
+- **No external services** — updates via WordPress.org / GitHub Releases
 
-### ✅ CI/CD Pipeline
+### ✅ CI/CD Pipeline (GitHub-native)
 - **Three-branch workflow:** develop → test → main
 - **Automated promotions:** PR-based with force-tag handling
-- **Zero buttonizer references** — fully migrated to SDK
-- **PHPCS exclusions** for SDK and CLI scripts
+- **Releases:** plugin ZIP + desktop binaries → GitHub Releases
+- **PWA:** served at richstatistics.com from `docs/` (GitHub Pages)
 
-### ✅ Server Infrastructure
-- **Webhook-based deploys** — POST to `/{env}/_deploy/` triggers cron poller
-- **Sparse-checkout updates** — only `docs/app/` synced from git
-- **Versioned snapshots** — `docs/app/v/{version}/{stable,beta}/`
-- **Desktop binaries** — Linux (.deb) + Windows (.exe) with APT repo
+### ✅ Distribution
+- **GitHub Releases** — plugin + Linux (.deb) + Windows (.exe)
+- **GitHub Pages** — PWA at richstatistics.com, versioned bundles at /v/
+- **APT repo** — apt.richardkentgates.com (Gap Creek Media software suite)
 
 ### ✅ Documentation
-- **Agent instructions** — Updated with complete Freemius deploy flow
-- **Server architecture** — Webhook mechanism, cron pollers, APT repo
-- **Roadmap** — Audit findings, infrastructure plan, version compatibility
+- **Agent instructions** — workflow, distribution, coding standards
+- **Wiki** — full user + developer documentation
+- **Roadmap** — audit findings, infrastructure plan, version compatibility
 
 ---
 
@@ -62,14 +57,14 @@ Start here: [`../AGENTS.md`](../AGENTS.md) — Development guidelines with CI/CD
 
 ### Workflows
 - [Build Develop](../.github/workflows/build-develop.yml) — Development CI
-- [Build Test](../.github/workflows/build-test.yml) — Test CI + Freemius beta
+- [Build Test](../.github/workflows/build-test.yml) — Test CI
 - [Build Release](../.github/workflows/build-release.yml) — Production releases
 - [Promote to Test](../.github/workflows/promote-test.yml) — develop → test
 - [Promote to Production](../.github/workflows/promote.yml) — test → main + tag
 
 ### Scripts
-- [`bin/deploy-freemius.php`](../bin/deploy-freemius.php) — Freemius upload
-- [`bin/freemius-php-api/`](../bin/freemius-php-api/) — Official PHP SDK
+- [`build.sh`](../build.sh) — plugin ZIP + PWA snapshot builder
+- [`bin/install-wp-tests.sh`](../bin/install-wp-tests.sh) — WP test suite installer
 
 ### Configuration
 - [`phpcs.xml.dist`](../phpcs.xml.dist) — PHPCS rules + exclusions

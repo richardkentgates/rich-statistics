@@ -6,7 +6,7 @@
  *
  * @package RichStatistics
  *
- * @license GPL-2.0-or-later
+ * @license GPL-3.0-or-later
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -108,7 +108,7 @@ class RSA_Email {
 		$pages     = RSA_Analytics::get_top_pages( $period, 10 );
 		$referrers = RSA_Analytics::get_referrers( $period, 5 );
 
-		$is_premium = function_exists( 'rs_fs' ) && rs_fs()->can_use_premium_code__premium_only();
+		$is_premium = true;
 		$wc_data    = ( $is_premium && class_exists( 'WooCommerce' ) && get_option( 'rsa_woocommerce_enabled', 1 ) )
 			? RSA_Analytics::get_woocommerce( $period )
 			: null;

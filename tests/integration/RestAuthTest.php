@@ -35,10 +35,6 @@ class RestAuthTest extends WP_UnitTestCase {
 		parent::setUp();
 		RSA_DB::install();
 
-		if ( ! defined( 'RSA_PREMIUM_TEST' ) ) {
-			define( 'RSA_PREMIUM_TEST', true );
-		}
-
 		$this->admin_id      = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		$this->subscriber_id = self::factory()->user->create( array( 'role' => 'subscriber' ) );
 	}
@@ -149,14 +145,10 @@ class RestAuthTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Premium rejection
+	 * Formerly-premium endpoints work without any licence (all features
+	 * are free and open source).
 	 */
-	public function test_premium_endpoint_rejects_free_user(): void {
-		// When RSA_PREMIUM_TEST is true, premium endpoints should work.
-		// We simulate a free user by temporarily un-defining premium.
-		// Since constants can't be undefined, this test is limited.
-		$this->assertTrue( defined( 'RSA_PREMIUM_TEST' ) && RSA_PREMIUM_TEST );
-
+	public function test_premium_endpoint_works_without_licence(): void {
 		wp_set_current_user( $this->admin_id );
 		$request = new WP_REST_Request( 'GET', '/rsa/v1/heatmap' );
 		$request->set_param( 'period', '7d' );

@@ -39,10 +39,6 @@ class MetricPipelineTest extends WP_UnitTestCase {
 		parent::setUp();
 		RSA_DB::install();
 		$this->clear_plugin_tables();
-		// Ensure Freemius stub reports premium = true so premium endpoints work.
-		if ( ! defined( 'RSA_PREMIUM_TEST' ) ) {
-			define( 'RSA_PREMIUM_TEST', true );
-		}
 		// Create a consistent user for nonce generation / validation.
 		$this->test_user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $this->test_user_id );

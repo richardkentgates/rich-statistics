@@ -189,31 +189,6 @@ class AdminTest extends WP_UnitTestCase {
 
 	/**
 	 * ----------------------------------------------------------------
-	 * Freemius sync — non-blocking cron
-	 * ----------------------------------------------------------------
-	 */
-	public function test_schedule_freemius_sync_creates_cron_event(): void {
-		// Clear any existing cron event.
-		$timestamp = wp_next_scheduled( 'rsa_freemius_sync_beta' );
-		if ( $timestamp ) {
-			wp_unschedule_event( $timestamp, 'rsa_freemius_sync_beta' );
-		}
-		$this->assertFalse( wp_next_scheduled( 'rsa_freemius_sync_beta' ) );
-
-		RSA_Admin::schedule_freemius_sync();
-		$this->assertNotFalse( wp_next_scheduled( 'rsa_freemius_sync_beta' ) );
-
-		// Clean up.
-		wp_unschedule_event( wp_next_scheduled( 'rsa_freemius_sync_beta' ), 'rsa_freemius_sync_beta' );
-	}
-
-	public function test_run_freemius_sync_does_not_fatal_when_freemius_missing(): void {
-		// rs_fs() is not available in tests — verify no fatal error.
-		$this->assertNull( RSA_Admin::run_freemius_sync() );
-	}
-
-	/**
-	 * ----------------------------------------------------------------
 	 * Admin page data — get_page_data_for_current_screen via reflection
 	 * ----------------------------------------------------------------
 	 */

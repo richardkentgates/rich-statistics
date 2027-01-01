@@ -5,7 +5,7 @@
  *
  * @package RichStatistics
  *
- * @license GPL-2.0-or-later
+ * @license GPL-3.0-or-later
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -43,7 +43,6 @@ class RSA_Admin {
 		add_action( 'show_user_profile', [ __CLASS__, 'profile_webapp_section' ], 1 );
 		add_action( 'edit_user_profile', [ __CLASS__, 'profile_webapp_section' ], 1 );
 		add_action( 'admin_enqueue_scripts', [ __CLASS__, 'enqueue_profile_assets' ] );
-		add_action( 'rsa_freemius_sync_beta', [ __CLASS__, 'run_freemius_sync' ] );
 	}
 
 	/**
@@ -82,7 +81,6 @@ class RSA_Admin {
 			]
 		);
 	}
-
 
 	/** Register the admin menu and submenu pages. */
 	public static function register_menus(): void {
@@ -136,8 +134,7 @@ class RSA_Admin {
 	 * @return array Submenu pages configuration.
 	 */
 	private static function get_sub_pages(): array {
-		$is_premium = function_exists( 'rs_fs' ) && rs_fs()->can_use_premium_code__premium_only();
-		$pages      = [
+		$pages = [
 			'overview'  => [
 				'title' => __( 'Overview', 'rich-statistics' ),
 				'label' => __( 'Overview', 'rich-statistics' ),
@@ -166,17 +163,8 @@ class RSA_Admin {
 		];
 
 		if ( class_exists( 'WooCommerce' ) ) {
-			if ( $is_premium ) {
-				// Premium: only add the menu item when tracking is enabled; disabled = hidden entirely.
-				if ( get_option( 'rsa_woocommerce_enabled', 1 ) ) {
-					$pages['woocommerce'] = [
-						'title' => __( 'WooCommerce', 'rich-statistics' ),
-						'label' => __( 'WooCommerce', 'rich-statistics' ),
-						'cap'   => 'rsa_manage_statistics',
-					];
-				}
-			} else {
-				// Not premium — show with upgrade prompt.
+			// Only add the menu item when tracking is enabled; disabled = hidden entirely.
+			if ( get_option( 'rsa_woocommerce_enabled', 1 ) ) {
 				$pages['woocommerce'] = [
 					'title' => __( 'WooCommerce', 'rich-statistics' ),
 					'label' => __( 'WooCommerce', 'rich-statistics' ),
@@ -184,7 +172,7 @@ class RSA_Admin {
 				];
 			}
 		}
-		if ( $is_premium ) {
+		if ( true ) {
 			$pages['campaigns'] = [
 				'title' => __( 'Campaigns', 'rich-statistics' ),
 				'label' => __( 'Campaigns', 'rich-statistics' ),
@@ -362,9 +350,6 @@ class RSA_Admin {
 			];
 		}
 		if ( str_contains( $hook, 'rich-statistics_page_rich-statistics-campaigns' ) ) {
-			if ( ! function_exists( 'rs_fs' ) || ! rs_fs()->can_use_premium_code__premium_only() ) {
-				return [ 'view' => 'campaigns', 'data' => [], 'mediums' => [], 'period' => $period ];
-			}
 			$medium      = sanitize_text_field( wp_unslash( $_GET['utm_medium'] ?? '' ) );
 			$cam_filters = [
 				'medium'    => $medium,
@@ -393,9 +378,6 @@ class RSA_Admin {
 			];
 		}
 		if ( str_contains( $hook, 'rich-statistics_page_rich-statistics-user-flow' ) ) {
-			if ( ! function_exists( 'rs_fs' ) || ! rs_fs()->can_use_premium_code__premium_only() ) {
-				return [ 'view' => 'user-flow', 'data' => [ 'path_flow' => [] ], 'period' => $period ];
-			}
 			$entry_source = sanitize_text_field( wp_unslash( $_GET['entry_source'] ?? '' ) );
 			$focus_page   = sanitize_text_field( wp_unslash( $_GET['focus_page'] ?? '' ) );
 			$min_sessions = max( 1, absint( $_GET['min_sessions'] ?? 1 ) );
@@ -419,9 +401,6 @@ class RSA_Admin {
 			];
 		}
 		if ( str_contains( $hook, 'rich-statistics_page_rich-statistics-click-map' ) ) {
-			if ( ! function_exists( 'rs_fs' ) || ! rs_fs()->can_use_premium_code__premium_only() ) {
-				return [ 'view' => 'click-map', 'data' => [], 'period' => $period ];
-			}
 			$page = sanitize_text_field( wp_unslash( $_GET['page_filter'] ?? '' ) );
 			return [
 				'view'   => 'click-map',
@@ -430,9 +409,6 @@ class RSA_Admin {
 			];
 		}
 		if ( str_contains( $hook, 'rich-statistics_page_rich-statistics-heatmap' ) ) {
-			if ( ! function_exists( 'rs_fs' ) || ! rs_fs()->can_use_premium_code__premium_only() ) {
-				return [ 'view' => 'heatmap', 'data' => [], 'period' => $period ];
-			}
 			$page = sanitize_text_field( wp_unslash( $_GET['page_filter'] ?? '' ) );
 			return [
 				'view'   => 'heatmap',
@@ -441,9 +417,6 @@ class RSA_Admin {
 			];
 		}
 		if ( str_contains( $hook, 'rich-statistics_page_rich-statistics-woocommerce' ) ) {
-			if ( ! function_exists( 'rs_fs' ) || ! rs_fs()->can_use_premium_code__premium_only() ) {
-				return [ 'view' => 'woocommerce', 'data' => [], 'period' => $period ];
-			}
 			return [
 				'view'   => 'woocommerce',
 				'data'   => RSA_Analytics::get_woocommerce(
@@ -496,7 +469,6 @@ class RSA_Admin {
 		self::render( 'referrers' ); }
 	/** Render the campaigns view. */
 	public static function page_campaigns(): void {
-		self::require_premium_or_exit();
 		if ( ! current_user_can( 'rsa_manage_statistics' ) ) {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'rich-statistics' ), '', [ 'response' => 403 ] );
 		}
@@ -509,21 +481,18 @@ class RSA_Admin {
 		self::render( 'behavior' ); }
 	/** Render the user flow view. */
 	public static function page_user_flow(): void {
-		self::require_premium_or_exit();
 		if ( ! current_user_can( 'rsa_manage_statistics' ) ) {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'rich-statistics' ), '', [ 'response' => 403 ] );
 		}
 		self::render( 'user-flow' ); }
 	/** Render the click map view. */
 	public static function page_click_map(): void {
-		self::require_premium_or_exit();
 		if ( ! current_user_can( 'rsa_manage_statistics' ) ) {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'rich-statistics' ), '', [ 'response' => 403 ] );
 		}
 		self::render( 'click-map' ); }
 	/** Render the heatmap view. */
 	public static function page_heatmap(): void {
-		self::require_premium_or_exit();
 		if ( ! current_user_can( 'rsa_manage_statistics' ) ) {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'rich-statistics' ), '', [ 'response' => 403 ] );
 		}
@@ -542,14 +511,12 @@ class RSA_Admin {
 		self::render( 'maintenance' ); }
 	/** Render the export page. */
 	public static function page_export(): void {
-		self::require_premium_or_exit();
 		if ( ! current_user_can( 'rsa_manage_statistics' ) ) {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'rich-statistics' ), '', [ 'response' => 403 ] );
 		}
 		self::render( 'export' ); }
 	/** Render the WooCommerce page. */
 	public static function page_woocommerce(): void {
-		self::require_premium_or_exit();
 		if ( ! current_user_can( 'rsa_manage_statistics' ) ) {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'rich-statistics' ), '', [ 'response' => 403 ] );
 		}
@@ -576,13 +543,6 @@ class RSA_Admin {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'rich-statistics' ), '', [ 'response' => 403 ] );
 		}
 		self::render( 'install' ); }
-
-	/** Require a premium license or exit with an error. */
-	private static function require_premium_or_exit(): void {
-		if ( ! function_exists( 'rs_fs' ) || ! rs_fs()->can_use_premium_code__premium_only() ) {
-			wp_die( esc_html__( 'This feature requires a premium licence.', 'rich-statistics' ), '', [ 'response' => 403 ] );
-		}
-	}
 
 	/**
 	 * Render an admin template.
@@ -671,9 +631,6 @@ class RSA_Admin {
 	/** Handle CSV export request. */
 	public static function handle_export_csv(): void {
 		check_admin_referer( 'rsa_export_csv' );
-		if ( ! function_exists( 'rs_fs' ) || ! rs_fs()->can_use_premium_code__premium_only() ) {
-			wp_die( esc_html__( 'This feature requires a premium licence.', 'rich-statistics' ), '', [ 'response' => 403 ] );
-		}
 		if ( ! current_user_can( 'rsa_manage_statistics' ) ) {
 			wp_die( esc_html__( 'You do not have permission to do this.', 'rich-statistics' ) );
 		}
@@ -845,11 +802,6 @@ class RSA_Admin {
 		);
 		update_option( 'rsa_allowed_roles', $safe_roles );
 
-		// Schedule non-blocking Freemius sync if beta channel changed.
-		if ( isset( $_POST['rsa_beta_channel'] ) ) {
-			self::schedule_freemius_sync();
-		}
-
 		wp_safe_redirect(
 			add_query_arg(
 				[
@@ -860,47 +812,6 @@ class RSA_Admin {
 			)
 		);
 		exit;
-	}
-
-	// ----------------------------------------------------------------
-	// Freemius sync: non-blocking cron-based beta channel sync.
-	// ----------------------------------------------------------------
-
-	/**
-	 * Schedule a one-time cron event to sync beta channel with Freemius.
-	 *
-	 * Called from save_settings() when rsa_beta_channel is updated.
-	 */
-	public static function schedule_freemius_sync(): void {
-		if ( ! wp_next_scheduled( 'rsa_freemius_sync_beta' ) ) {
-			wp_schedule_single_event( time() + 30, 'rsa_freemius_sync_beta' );
-		}
-	}
-
-	/**
-	 * Run the Freemius beta sync via cron.
-	 *
-	 * Errors are suppressed so a slow / unavailable Freemius API never
-	 * white-screens the cron runner.
-	 */
-	public static function run_freemius_sync(): void {
-		if ( ! function_exists( 'rs_fs' ) || ! rs_fs()->is_connected() ) {
-			return;
-		}
-		try {
-			$is_beta = get_option( 'rsa_beta_channel' ) ? 'true' : 'false';
-			rs_fs()->get_api_site_scope()->call(
-				'/plugin-tags/beta-mode.json',
-				'put',
-				[
-					'is_beta' => $is_beta,
-					'fields'  => 'is_beta',
-				]
-			);
-		} catch ( \Exception $e ) {
-			// Freemius API failure must not block cron.
-			unset( $e );
-		}
 	}
 
 	// ----------------------------------------------------------------
@@ -976,23 +887,6 @@ class RSA_Admin {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
-		if ( ! ( function_exists( 'rs_fs' ) && rs_fs()->can_use_premium_code__premium_only() ) ) {
-			if ( function_exists( 'rs_fs' ) ) {
-				?>
-				<tr class="rsa-webapp-row">
-					<th scope="row"><?php esc_html_e( 'Rich Statistics App', 'rich-statistics' ); ?></th>
-					<td>
-						<a href="<?php echo esc_url( rs_fs()->get_upgrade_url() ); ?>" class="button button-primary">
-							<?php esc_html_e( 'Upgrade to unlock the Stats App', 'rich-statistics' ); ?>
-						</a>
-						<p class="description"><?php esc_html_e( 'The Rich Statistics App lets you view your stats from any device as a PWA — no browser required. Available with a premium licence.', 'rich-statistics' ); ?></p>
-					</td>
-				</tr>
-				<?php
-			}
-			return;
-		}
-
 		$app_url = RSA_APP_URL;
 		?>
 		<tr class="rsa-webapp-row">
@@ -1125,17 +1019,6 @@ class RSA_Admin {
 				</h1>
 				<?php echo self::period_selector( $period ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 			</div>
-			<?php if ( function_exists( 'rs_fs' ) && rs_fs()->is_not_paying() ) : ?>
-			<div class="rsa-upsell-banner">
-				<div class="rsa-upsell-banner__content">
-					<strong><?php esc_html_e( 'Unlock Campaigns, User Flow, Click Tracking, Heatmap &amp; Export', 'rich-statistics' ); ?></strong>
-					<?php esc_html_e( 'See exactly where visitors come from, where they go, what they click, where they drop off, and export your raw data.', 'rich-statistics' ); ?>
-				</div>
-				<a href="<?php echo esc_url( rs_fs()->get_upgrade_url() ); ?>" class="button button-primary">
-					<?php esc_html_e( 'Upgrade Now', 'rich-statistics' ); ?>
-				</a>
-			</div>
-			<?php endif; ?>
 		<?php
 	}
 
@@ -1320,7 +1203,7 @@ class RSA_Admin {
 					'<h2>' . esc_html__( 'Network Dashboard', 'rich-statistics' ) . '</h2>' .
 					'<p>' . esc_html__( 'The network dashboard shows analytics KPIs for every sub-site in your WordPress multisite network. The table displays pageviews, sessions, and bounce rate for the last 30 days. Click a site name to open its individual dashboard.', 'rich-statistics' ) . '</p>' .
 					'<p><strong>' . esc_html__( 'Cross-Site AI Assistant', 'rich-statistics' ) . '</strong> — ' . esc_html__( 'Configure your AI provider (endpoint, API key, model) in the settings panel, then ask questions about any site in your network. The AI fetches data from each site\'s REST API and generates conversational answers. Voice input and output are supported in compatible browsers.', 'rich-statistics' ) . '</p>' .
-					'<p><strong>' . esc_html__( 'Premium gating', 'rich-statistics' ) . '</strong> — ' . esc_html__( 'The dashboard itself is free for all multisite networks. Premium tools (campaigns, user-flow, clicks, heatmap, woocommerce) are gated per-site based on each sub-site\'s own Freemius licence. The AI tool endpoint handles this automatically.', 'rich-statistics' ) . '</p>',
+					'<p><strong>' . esc_html__( 'Features', 'rich-statistics' ) . '</strong> — ' . esc_html__( 'All features (campaigns, user-flow, clicks, heatmap, woocommerce) are free and open source — no licence required.', 'rich-statistics' ) . '</p>',
 			],
 		];
 

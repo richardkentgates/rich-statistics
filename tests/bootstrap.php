@@ -26,53 +26,6 @@ define( 'RSA_DIR', dirname( __DIR__ ) . '/' );
 
 /**
  * -----------------------------------------------------------------------
- * Stub rs_fs() — neither mode needs the real Freemius SDK.
- * -----------------------------------------------------------------------
- */
-// Honor RSA_PREMIUM_TEST from environment (CI premium test jobs).
-if ( ! defined( 'RSA_PREMIUM_TEST' ) && getenv( 'RSA_PREMIUM_TEST' ) ) {
-	define( 'RSA_PREMIUM_TEST', true );
-}
-
-if ( ! function_exists( 'rs_fs' ) ) {
-	function rs_fs(): object {
-		static $stub = null;
-		if ( $stub === null ) {
-			$stub = new class() {
-				public function can_use_premium_code__premium_only(): bool {
-					return defined( 'RSA_PREMIUM_TEST' ) && RSA_PREMIUM_TEST;
-				}
-				public function is_premium(): bool {
-					return false; }
-				public function is_paying(): bool {
-					return false; }
-				public function is_not_paying(): bool {
-					return true; }
-				public function is_trial(): bool {
-					return false; }
-				public function is_free_plan(): bool {
-					return true; }
-				public function get_upgrade_url(): string {
-					return '#'; }
-				public function is_connected(): bool {
-					return false; }
-				public function get_api_site_scope(): object {
-					return new class() {
-						public function call( string $path, string $method, array $params = [] ): object {
-							return new class() {
-								public bool $success = true;
-							};
-						}
-					};
-				}
-			};
-		}
-		return $stub;
-	}
-}
-
-/**
- * -----------------------------------------------------------------------
  * WordPress integration path (WP_TESTS_DIR available).
  * -----------------------------------------------------------------------
  */
