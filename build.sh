@@ -173,8 +173,8 @@ info "Done: ${BUILD_DIR}/${ZIP_NAME} (${ZIP_SIZE})"
 # Publish versioned app snapshot (skipped in --zip-only mode)
 # -----------------------------------------------------------------------
 if [ "$ZIP_ONLY" = false ]; then
-    APP_SRC="docs/app"
-    APP_VERSIONED="docs/app/v/${VERSION}"
+    APP_SRC="docs"
+    APP_VERSIONED="docs/v/${VERSION}"
 
     # Bump SW cache name to match release version
     CACHE_NAME="rsa-$(echo "${VERSION}" | tr '.' '-')"
@@ -193,9 +193,6 @@ if [ "$ZIP_ONLY" = false ]; then
         for f in index.html app.js app.css config.js sw.js sw-init.js manifest.json chart.min.js; do
             [ -f "${APP_SRC}/${f}" ] && cp "${APP_SRC}/${f}" "${CHANNEL_DIR}/${f}"
         done
-        for f in index-dev.html index-test.html config-dev.js config-test.js; do
-            [ -f "${APP_SRC}/${f}" ] && cp "${APP_SRC}/${f}" "${CHANNEL_DIR}/${f}"
-        done
         [ -d "${APP_SRC}/icons" ] && cp -r "${APP_SRC}/icons" "${CHANNEL_DIR}/icons"
     done
 
@@ -207,13 +204,13 @@ def vkey(x):
     parts = x.split('.')
     return tuple(int(p) if p.isdigit() else 999999 for p in parts)
 
-v_dir = pathlib.Path('docs/app/v')
+v_dir = pathlib.Path('docs/v')
 versions = sorted(
     [d.name for d in v_dir.iterdir() if d.is_dir()],
     key=vkey
 )
-pathlib.Path('docs/app/versions.json').write_text(json.dumps(versions))
-pathlib.Path('docs/app/versions-beta.json').write_text(json.dumps(versions))
+pathlib.Path('docs/versions.json').write_text(json.dumps(versions))
+pathlib.Path('docs/versions-beta.json').write_text(json.dumps(versions))
 PYEOF
     info "Regenerated versions.json and versions-beta.json"
 
@@ -225,7 +222,7 @@ def vkey(x):
     parts = x.split('.')
     return tuple(int(p) if p.isdigit() else 999999 for p in parts)
 
-v_dir = pathlib.Path('docs/app/v')
+v_dir = pathlib.Path('docs/v')
 all_v = sorted(
     [d.name for d in v_dir.iterdir() if d.is_dir()],
     key=vkey
@@ -239,8 +236,8 @@ remaining = sorted(
     [d.name for d in v_dir.iterdir() if d.is_dir()],
     key=vkey
 )
-pathlib.Path('docs/app/versions.json').write_text(json.dumps(remaining))
-pathlib.Path('docs/app/versions-beta.json').write_text(json.dumps(remaining))
+pathlib.Path('docs/versions.json').write_text(json.dumps(remaining))
+pathlib.Path('docs/versions-beta.json').write_text(json.dumps(remaining))
 PYEOF
     info "Pruned snapshots to last 12 versions"
     info "Versioned snapshot ready: ${APP_VERSIONED}/{stable,beta}/"
