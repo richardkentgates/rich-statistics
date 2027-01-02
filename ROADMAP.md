@@ -36,9 +36,9 @@
 - Verified locally: PWA serves correctly at the new structure (all refs resolve, `/v/` snapshots serve)
 
 **Remaining (needs user or follow-up):**
-- [ ] **DNS cutover (user, GoDaddy):** `richstatistics.com` A → 185.199.108–111.153 + `www` CNAME → `richstatistics.com`; `app.richstatistics.com` → 301 forward (path preserved) → `https://richstatistics.com`; `statistics.richardkentgates.com` → remove or redirect (its CNAME would otherwise serve the wrong site)
-- [ ] **APT repo migration** → `apt.richardkentgates.com/rich-statistics/` (signing-key decision + repo creation on the Gap Creek apt server; then update the APT instructions in README/PWA/app.js — currently still pointing at the VM path)
-- [ ] **VM decommission (user, GCP):** after DNS cutover + APT migration verified — `rs-app` (104.197.231.120) and `rs-web` (136.119.87.12, WordPress site in maintenance mode; content superseded by README + wiki)
+- [x] **DNS cutover (user, GoDaddy) — DONE 2027-01-01, verified:** `richstatistics.com` A → GitHub Pages IPs + `www` CNAME live; `statistics.richardkentgates.com` and `app.richstatistics.com` records removed (not needed — nothing consumed them)
+- [x] **APT repo migration — DONE 2027-01-01:** joins the Gap Creek Media software suite at `apt.richardkentgates.com` (pool/r/rich-statistics, signed with the fleet key, public like pool/m); v2.4.28 published + verified from a client; install instructions updated in README + PWA
+- [x] **VM decommission (user, GCP) — DONE 2027-01-01:** `rs-app` + `rs-web` gone; the site serves from GitHub Pages (verified)
 - [ ] **Promotion:** develop → test → main via the repo's promote workflows (user-run), then the Pages domain switch goes live with the merge to `main`
 
 
